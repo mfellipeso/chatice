@@ -167,6 +167,16 @@ pub struct CardPage {
     pub month: String,
 }
 
+impl CardPage {
+    /// The card in the breadcrumb: its last digits, else its name.
+    pub fn here(&self) -> String {
+        match &self.card.last4 {
+            Some(l) => format!("•••• {l}"),
+            None => self.card.name.clone(),
+        }
+    }
+}
+
 /// A row of `transactions_list`.
 #[derive(Deserialize)]
 pub struct Txn {
@@ -184,9 +194,6 @@ pub struct Txn {
 }
 
 impl Txn {
-    pub fn type_key(&self) -> String {
-        format!("type.{}", self.kind)
-    }
     /// Only bills are paid by hand here; the rest is settled elsewhere or already paid.
     pub fn payable(&self) -> bool {
         self.kind == "bill"
@@ -464,9 +471,6 @@ impl Due {
             _ => "bill",
         }
     }
-    pub fn status_key(&self) -> String {
-        format!("status.{}", self.status)
-    }
     /// Where the paid (received) check PATCHes {"paid": bool}.
     pub fn pay_url(&self, month: &str) -> String {
         match self.kind.as_str() {
@@ -620,7 +624,6 @@ pub struct ProfilePage {
     /// i18n key of a status message.
     pub notice: Option<&'static str>,
     pub error: Option<&'static str>,
-    pub locales: [&'static str; 2],
 }
 
 #[derive(Template)]
@@ -630,7 +633,6 @@ pub struct AdminPage {
     pub nav: Nav,
     pub users: Vec<User>,
     pub error: Option<&'static str>,
-    pub locales: [&'static str; 2],
     /// What was typed in the new-user form, kept after an error.
     pub typed: super::admin::NewUserForm,
 }

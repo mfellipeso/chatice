@@ -36,27 +36,27 @@ pub(super) fn fields(body: &Bytes) -> Result<Map<String, Value>, Response> {
     let raw: Map<String, Value> = json_body(body)?;
     let mut out = Map::new();
     for (k, v) in raw {
+        let key = k.as_str();
         let v = match v {
-            Value::String(s) if s.trim().is_empty() => Value::Null,
-            Value::String(s) if MONEY.contains(&k.as_str()) => decimal(&s)
+            Value::String(s) if s.trim().is_empty() => Some(Value::Null),
+            Value::String(s) if MONEY.contains(&key) => decimal(&s)
                 .parse::<f64>()
                 .ok()
                 .filter(|p| p.is_finite() && *p >= 0.0)
-                .map(|p| json!(p))
-                .ok_or_else(|| errors(StatusCode::UNPROCESSABLE_ENTITY, format!("invalid {k}")))?,
-            Value::String(s) if INTS.contains(&k.as_str()) => s
+                .map(|p| json!(p)),
+            Value::String(s) if INTS.contains(&key) => s
                 .trim()
                 .trim_end_matches(['x', 'X'])
                 .trim()
                 .parse::<i64>()
-                .map(|n| json!(n))
-                .map_err(|_| errors(StatusCode::UNPROCESSABLE_ENTITY, format!("invalid {k}")))?,
-            Value::String(s) if DATES.contains(&k.as_str()) => date(&s)
-                .map(|d| json!(d))
-                .ok_or_else(|| errors(StatusCode::UNPROCESSABLE_ENTITY, format!("invalid {k}")))?,
-            Value::String(s) => json!(s.trim()),
-            v => v,
+                .ok()
+                .map(|n| json!(n)),
+            Value::String(s) if DATES.contains(&key) => date(&s).map(|d| json!(d)),
+            Value::String(s) => Some(json!(s.trim())),
+            v => Some(v),
         };
+        let v =
+            v.ok_or_else(|| errors(StatusCode::UNPROCESSABLE_ENTITY, format!("invalid {k}")))?;
         out.insert(k, v);
     }
     Ok(out)

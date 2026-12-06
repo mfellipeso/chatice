@@ -17,10 +17,6 @@ use serde_json::{Value, json};
 use sha2::Digest;
 use tracing::{Instrument, info, warn};
 
-fn resource_metadata_url(state: &WebState) -> String {
-    format!("{}/.well-known/oauth-protected-resource", state.public_url)
-}
-
 /// RFC 9728 protected resource metadata.
 pub async fn protected_resource(State(state): State<WebState>) -> Json<Value> {
     Json(json!({
@@ -110,7 +106,7 @@ pub async fn register(
     Ok((StatusCode::CREATED, Json(body)).into_response())
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize)]
 pub struct AuthorizeParams {
     response_type: Option<String>,
     client_id: Option<String>,
@@ -313,8 +309,8 @@ async fn bearer(State(state): State<WebState>, mut req: Request, next: Next) -> 
     let user = token.and_then(|t| state.with_db(|c| oauth::access_user(c, t)).ok().flatten());
     let Some(user) = user else {
         let challenge = format!(
-            "Bearer resource_metadata=\"{}\"",
-            resource_metadata_url(&state)
+            "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource\"",
+            state.public_url
         );
         return (
             StatusCode::UNAUTHORIZED,

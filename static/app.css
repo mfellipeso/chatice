@@ -29,6 +29,15 @@
   --serif: Newsreader, Charter, Georgia, Cambria, serif;
   --pad: clamp(1.25rem, 4vw, 2.5rem);
 
+  /* validated chart palettes (dataviz validator, light on #fff / dark on #1e201e) */
+  --c-cards: light-dark(#3d6fb5, #5b8fd6);
+  --c-bills: light-dark(#a8741a, #c4923a);
+  --c-fixed: light-dark(#1f8a5b, #3aa877);
+  --c-spend: light-dark(#c75a30, #e07a4a);
+  --c-in: light-dark(#3a6fb0, #5a8fd0);
+  --c-out: light-dark(#d0672e, #e0834a);
+  --c-save: light-dark(#7a5bb5, #a58ae0);
+
   accent-color: var(--accent);
 }
 
@@ -48,7 +57,18 @@ body {
 
 /* the cat watermark, herdr style: at the very end of the page, cut by the frame edge */
 /* overflow: clip, unlike clip-path, also keeps the cat out of the scrollable area */
-.frame { position: relative; overflow: clip; isolation: isolate; }
+.frame {
+  position: relative;
+  overflow: clip;
+  isolation: isolate;
+  max-width: 80rem;
+  min-height: 100vh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-inline: 1px solid var(--line);
+}
 .frame::after {
   content: "";
   position: absolute;
@@ -66,16 +86,6 @@ body {
 @media print { .frame::after { display: none; } }
 
 ::selection { background: light-dark(rgba(47, 107, 79, 0.18), rgba(140, 199, 161, 0.24)); }
-
-.frame {
-  max-width: 80rem;
-  min-height: 100vh;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border-inline: 1px solid var(--line);
-}
 
 main { flex: 1; }
 
@@ -260,7 +270,6 @@ a.stat:hover { background: var(--hover); }
   border-radius: var(--radius);
 }
 .pane.wide { grid-column: 1 / -1; }
-.pane-title.ok { color: var(--ok); }
 .pane-title {
   position: absolute;
   top: 0;
@@ -283,7 +292,6 @@ a.stat:hover { background: var(--hover); }
 /* ---------- lists ---------- */
 
 .dot { font-size: 10px; line-height: 1; }
-.dot.warn { color: var(--warn); }
 .dot.ok { color: var(--ok); }
 
 .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.7rem; }
@@ -341,9 +349,7 @@ button.small { padding: 0.45rem 0.6rem; font-size: 10px; }
 .table-wrap { overflow-x: auto; }
 
 /* shopping: finished lists and bought items are struck through, ignored ones fade */
-.rows tr.done td, .rows tr.done th { color: var(--dim); }
-.rows tr.done a { color: var(--dim); }
-/* the whole row opens the list */
+.rows tr.done :is(td, th, a) { color: var(--dim); }
 /* hand-inked checkbox: a wobbly box, ticked with a brush stroke when done */
 .check {
   appearance: none;
@@ -360,7 +366,7 @@ button.small { padding: 0.45rem 0.6rem; font-size: 10px; }
   transition: transform 0.15s ease, background-color 0.2s ease;
 }
 .check:hover { background: var(--accent); }
-.check:checked, .check.checked { background: var(--ink); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M4 5.5C9 4.2 15 4.8 22.5 4.2C23.3 10 22.6 16.5 23.4 23C16.5 23.8 10 22.9 4.6 23.6C3.9 17 4.6 11 4 5.5Z' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M7 14.5C9 15.8 10.6 18 12 20.5C14.5 14 19 7.5 27 1.5' fill='none' stroke='black' stroke-width='4.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.check.checked { background: var(--ink); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M4 5.5C9 4.2 15 4.8 22.5 4.2C23.3 10 22.6 16.5 23.4 23C16.5 23.8 10 22.9 4.6 23.6C3.9 17 4.6 11 4 5.5Z' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M7 14.5C9 15.8 10.6 18 12 20.5C14.5 14 19 7.5 27 1.5' fill='none' stroke='black' stroke-width='4.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .rows td:first-child, .check-cell { width: 2.75rem; }
 /* the mask hides the button's own outline, so the ring goes on its form */
 form:has(> .check:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
@@ -379,8 +385,6 @@ form:has(> .check:focus-visible) { outline: 2px solid var(--accent); outline-off
   pointer-events: none;
 }
 .rows tr.skipped { opacity: 0.55; }
-/* ink rule between what is left to buy and what is already in the cart */
-.rows tr.skipped .name { font-style: italic; }
 /* one rhythm for every row: the box and the text share the cell's middle line */
 .rows td, .rows th { vertical-align: middle; }
 .check-cell form { margin: 0; position: relative; z-index: 1; }
@@ -389,7 +393,6 @@ form:has(> .check:focus-visible) { outline: 2px solid var(--accent); outline-off
 .row-actions form { display: inline-flex; margin: 0; }
 .rows tbody tr .row-actions { opacity: 0.6; }
 .rows tbody tr:hover .row-actions, .rows tbody tr:focus-within .row-actions { opacity: 1; }
-.linkish.danger:hover { color: var(--bad); }
 .list-actions { display: flex; align-items: center; gap: 1.25rem; margin-top: 1.25rem; }
 .list-actions form { margin: 0; }
 .small-link { color: var(--dim); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; text-decoration: none; }
@@ -524,16 +527,6 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 
 /* ---------- home: the month ---------- */
 .panes.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); }
-:root {
-  /* validated chart palettes (dataviz validator, light on #fff / dark on #1e201e) */
-  --c-cards: light-dark(#3d6fb5, #5b8fd6);
-  --c-bills: light-dark(#a8741a, #c4923a);
-  --c-fixed: light-dark(#1f8a5b, #3aa877);
-  --c-spend: light-dark(#c75a30, #e07a4a);
-  --c-in: light-dark(#3a6fb0, #5a8fd0);
-  --c-out: light-dark(#d0672e, #e0834a);
-  --c-save: light-dark(#7a5bb5, #a58ae0);
-}
 .month-hero { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 2.5rem; align-items: end; }
 .month-hero .display em.short { color: var(--bad); }
 .lead-serif { margin: 0.6rem 0 0; font: 500 1.75rem/1.15 var(--serif); letter-spacing: -0.01em; }

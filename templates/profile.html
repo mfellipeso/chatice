@@ -16,7 +16,7 @@
         <input id="display_name" name="display_name" type="text" autocomplete="nickname" value="{{ user.display_name }}" required>
         <label for="phone">{{ tr.t("profile.phone") }}</label>
         <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" value="{% if let Some(p) = user.phone %}{{ p }}{% endif %}">
-        {% call ui::locale_select(tr, tr.t("profile.locale"), locales, user.locale.as_str()) %}{% endcall %}
+        {% call ui::locale_select(tr, tr.t("profile.locale"), user.locale.as_str()) %}{% endcall %}
         {% call ui::pronoun_select(tr, user.pronouns.as_deref().unwrap_or_default()) %}{% endcall %}
         <button type="submit" class="primary">❯ {{ tr.t("profile.save") }}</button>
       </form>

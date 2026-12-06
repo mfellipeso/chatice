@@ -43,7 +43,6 @@ fn admin_page(
         nav: "admin",
         users,
         error,
-        locales: i18n::LOCALES,
         typed,
     };
     render(status, page)
@@ -147,13 +146,12 @@ pub async fn create_user(
     }
     let hash = auth::hash_password(&f.password);
     let created = state.db.lock().map_err(|e| e.to_string()).and_then(|c| {
-        let phone = Some(f.phone.as_str()).filter(|p| !p.trim().is_empty());
         let user = users::create(
             &c,
             NewUser {
                 username: &f.username,
-                display_name: f.display_name.trim(),
-                phone,
+                display_name: &f.display_name,
+                phone: Some(&f.phone),
                 locale: &f.locale,
             },
         )?;

@@ -47,7 +47,7 @@
         <input id="display_name" name="display_name" type="text" autocomplete="off" value="{{ typed.display_name }}" required>
         <label for="phone">{{ tr.t("admin.phone") }}</label>
         <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="5511987654321" value="{{ typed.phone }}">
-        {% call ui::locale_select(tr, tr.t("admin.locale"), locales, typed.locale.as_str()) %}{% endcall %}
+        {% call ui::locale_select(tr, tr.t("admin.locale"), typed.locale.as_str()) %}{% endcall %}
         {% call ui::pronoun_select(tr, typed.pronouns.as_str()) %}{% endcall %}
         {% call ui::new_password(tr, "password", tr.t("admin.initial_password")) %}{% endcall %}
         <button type="submit" class="primary">❯ {{ tr.t("admin.create") }}</button>

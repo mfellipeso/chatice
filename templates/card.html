@@ -4,7 +4,7 @@
 {% block content %}
 <section class="hero split" data-url="/cards/{{ card.id }}">
   <div>
-    <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><a href="/cards">{{ tr.t("cards.title") }}</a><span aria-current="page">{% if let Some(l) = card.last4 %}•••• {{ l }}{% else %}{{ card.name }}{% endif %}</span></nav>
+    {% call ui::crumbs(tr, "/cards", tr.t("cards.title"), self.here()) %}{% endcall %}
     <h1 class="display">{% call ui::cell("name", tr.t("cards.name"), tr.t("cards.name"), "", card.name, "") %}{% endcall %}</h1>
     <div class="list-actions">
       <span class="small-link">{% if let Some(d) = card.closing_day %}{{ tr.t("cards.closing_day") }} {{ d }}{% endif %}{% if let Some(d) = card.due_day %} · {{ tr.t("cards.due_day") }} {{ d }}{% endif %}{% if let Some(l) = card.credit_limit %} · {{ tr.t("cards.limit") }} {{ tr.money(l) }}{% endif %}</span>

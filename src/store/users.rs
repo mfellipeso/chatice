@@ -64,25 +64,33 @@ fn phone_input(raw: Option<&str>) -> Result<Option<String>, String> {
     }
 }
 
-fn display_name(raw: &str) -> Result<&str, String> {
-    Some(raw.trim())
+/// The validated display name, phone and phone key as stored.
+type Profile<'a> = (&'a str, Option<String>, Option<String>);
+
+fn profile<'a>(name: &'a str, phone: Option<&str>) -> Result<Profile<'a>, String> {
+    let name = Some(name.trim())
         .filter(|n| !n.is_empty())
-        .ok_or("the name is required".to_string())
+        .ok_or("the name is required")?;
+    let phone = phone_input(phone)?;
+    let key = phone.as_deref().map(phone_key);
+    Ok((name, phone, key))
+}
+
+fn fetch(c: &Connection, id: i64) -> Result<User, String> {
+    get(c, id)
+        .map_err(|e| e.to_string())?
+        .ok_or(format!("user {id} not found"))
 }
 
 pub fn create(c: &Connection, u: NewUser) -> Result<User, String> {
-    let phone = phone_input(u.phone)?;
-    let name = display_name(u.display_name)?;
-    let key = phone.as_deref().map(phone_key);
+    let (name, phone, key) = profile(u.display_name, u.phone)?;
     c.execute(
         "INSERT INTO users (username, display_name, phone, phone_key, locale)
          VALUES (?1, ?2, ?3, ?4, ?5)",
         (u.username, name, &phone, &key, u.locale),
     )
     .map_err(|e| e.to_string())?;
-    get(c, c.last_insert_rowid())
-        .map_err(|e| e.to_string())?
-        .ok_or("user not found".into())
+    fetch(c, c.last_insert_rowid())
 }
 
 /// The user matching `cond`: a WHERE clause, optionally after a JOIN.
@@ -145,17 +153,13 @@ pub fn update_profile(
     if !crate::i18n::LOCALES.contains(&locale) {
         return Err(format!("unsupported locale: {locale}"));
     }
-    let phone = phone_input(phone)?;
-    let name = self::display_name(display_name)?;
-    let key = phone.as_deref().map(phone_key);
+    let (name, phone, key) = profile(display_name, phone)?;
     c.execute(
         "UPDATE users SET display_name = ?1, phone = ?2, phone_key = ?3, locale = ?4 WHERE id = ?5",
         (name, &phone, &key, locale, id),
     )
     .map_err(|e| e.to_string())?;
-    get(c, id)
-        .map_err(|e| e.to_string())?
-        .ok_or(format!("user {id} not found"))
+    fetch(c, id)
 }
 
 pub fn find_by_phone(c: &Connection, raw: &str) -> rusqlite::Result<Option<User>> {

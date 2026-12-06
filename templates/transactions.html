@@ -51,7 +51,7 @@
           <td class="check-cell">{% if t.payable() %}{% call ui::check(url, "paid", !t.paid, t.paid, tr.t("ledger.paid")) %}{% endcall %}{% endif %}</td>
           <td class="dim">{% call ui::cell("date", tr.t("ledger.date"), "—", "", tr.date(t.date), "") %}{% endcall %}</td>
           <td>{% call ui::cell("description", tr.t("ledger.description"), tr.t("ledger.description"), "", t.description, "ink") %}{% endcall %}</td>
-          <td>{% if t.retypable() %}{% call type_select(url, t.kind) %}{% endcall %}{% else %}<span class="tag {{ t.kind }}">{{ tr.t(t.type_key().as_str()) }}{% if t.installments > 1 %} · {{ t.installments }}x{% endif %}</span>{% endif %}</td>
+          <td>{% if t.retypable() %}{% call type_select(url, t.kind) %}{% endcall %}{% else %}<span class="tag {{ t.kind }}">{{ tr.t(format!("type.{}", t.kind).as_str()) }}{% if t.installments > 1 %} · {{ t.installments }}x{% endif %}</span>{% endif %}</td>
           <td class="dim">{% call ui::cell("category", tr.t("ledger.category"), "—", "", t.category.as_deref().unwrap_or(""), "") %}{% endcall %}</td>
           <td class="{% if let Some(d) = t.due_date %}{% if t.payable() && !t.paid && d.as_str() < today.as_str() %}warn{% else %}dim{% endif %}{% else %}dim{% endif %}">{% call ui::cell("due_date", tr.t("ledger.due_date"), "—", "", tr.date(t.due_date.as_deref().unwrap_or("")), "") %}{% endcall %}</td>
           <td class="num{% if t.incoming() %} ok{% endif %}">{% call ui::cell("amount", tr.t("ledger.amount"), "—", tr.decimal(t.amount.abs()), tr.money(t.amount.abs()), "money") %}{% endcall %}</td>

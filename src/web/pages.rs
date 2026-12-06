@@ -96,17 +96,7 @@ pub async fn login(
     headers: HeaderMap,
     Form(f): Form<LoginForm>,
 ) -> Page {
-    let found = state
-        .with_db(|c| users::credentials(c, &f.username.trim().to_lowercase()))
-        .ok()
-        .flatten();
-    let user = match found {
-        Some((user, hash)) => auth::verify_password(&f.password, &hash).then_some(user),
-        None => {
-            auth::verify_dummy(&f.password);
-            None
-        }
-    };
+    let user = check_password(&state, &f.username.trim().to_lowercase(), &f.password);
     let Some(user) = user else {
         warn!(username = %f.username, "login failed");
         return Ok(sign_in(
@@ -123,6 +113,22 @@ pub async fn login(
     let res = session::start(&state, Subject::User(user.id), session::USER_TTL_HOURS, &to)?;
     info!(user = %user.username, "login");
     Ok(res)
+}
+
+/// The user with this password; an unknown name still costs a hash check, so timing does
+/// not tell which names exist.
+fn check_password(state: &WebState, username: &str, password: &str) -> Option<users::User> {
+    match state
+        .with_db(|c| users::credentials(c, username))
+        .ok()
+        .flatten()
+    {
+        Some((user, hash)) => auth::verify_password(password, &hash).then_some(user),
+        None => {
+            auth::verify_dummy(password);
+            None
+        }
+    }
 }
 
 pub async fn logout(State(state): State<WebState>, headers: HeaderMap) -> Response {
@@ -184,6 +190,12 @@ pub(super) fn call(state: &WebState, name: &str, args: Value) -> Result<Value, R
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
+/// A tool reply read as `T`; a reply that does not fit is a 500.
+fn call_as<T: serde::de::DeserializeOwned>(state: &WebState, name: &str, args: Value) -> Page<T> {
+    serde_json::from_value(call(state, name, args)?)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 /// The row `id` of a list tool, or 404.
 fn one<T: serde::de::DeserializeOwned>(state: &WebState, tool: &str, id: i64) -> Page<T> {
     rows(&call(state, tool, json!({"id": id}))?)
@@ -199,7 +211,7 @@ pub(super) fn rows<T: serde::de::DeserializeOwned>(v: &Value) -> Vec<T> {
         .into_iter()
         .flatten()
         .filter_map(|r| {
-            serde_json::from_value(r.clone())
+            T::deserialize(r)
                 .map_err(|e| warn!(error = %e, id = %r["id"], "row skipped"))
                 .ok()
         })
@@ -237,14 +249,8 @@ pub async fn home(
         "shopping_lists_list",
         json!({"done": false, "per_page": 100}),
     )?;
-    let report = call(&state, "report", json!({"month": &month}))?;
-    let ov = call(&state, "overview", json!({"month": &month}))?;
-    let (Ok(report), Ok(ov)) = (
-        serde_json::from_value::<Report>(report),
-        serde_json::from_value::<Overview>(ov),
-    ) else {
-        return Err(StatusCode::INTERNAL_SERVER_ERROR.into_response());
-    };
+    let report: Report = call_as(&state, "report", json!({"month": &month}))?;
+    let ov: Overview = call_as(&state, "overview", json!({"month": &month}))?;
     let lists: Vec<ShoppingList> = rows(&lists);
     let tr = Tr::new(&user.locale);
     let (prev, next) = around(&month);
@@ -455,7 +461,7 @@ pub async fn balance(
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
     let month = month_or_now(&s.month);
-    let b = call(&state, "balance", json!({"month": &month}))?;
+    let balance: Balance = call_as(&state, "balance", json!({"month": &month}))?;
     let incomes = call(
         &state,
         "income_sources_list",
@@ -467,8 +473,6 @@ pub async fn balance(
         "deposits_list",
         json!({"per_page": 100, "month": &month}),
     )?;
-    let balance = serde_json::from_value::<Balance>(b)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
     Ok(render(
         StatusCode::OK,
         BalancePage {
@@ -623,11 +627,10 @@ fn profile_page(
         user,
         notice,
         error,
-        locales: i18n::LOCALES,
     }
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize)]
 pub struct Saved {
     #[serde(default)]
     saved: String,
@@ -716,11 +719,7 @@ pub async fn change_password(
             profile_page(user, None, Some("profile.password_mismatch")),
         ));
     }
-    let current_ok = state
-        .with_db(|c| users::credentials(c, &user.username))
-        .ok()
-        .flatten()
-        .is_some_and(|(_, hash)| auth::verify_password(&f.current, &hash));
+    let current_ok = check_password(&state, &user.username, &f.current).is_some();
     let problem = if !current_ok {
         Some((StatusCode::UNAUTHORIZED, "profile.password_wrong"))
     } else if f.new.chars().count() < MIN_PASSWORD {

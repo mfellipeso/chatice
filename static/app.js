@@ -1,8 +1,10 @@
 // Forms with data-method send JSON with that HTTP verb (PATCH, DELETE, ...) instead of a
 // plain form post. On success: go to the Location header, data-back, or reload.
 // On failure: show the {errors} from the reply next to the form.
-const JSON_HEADERS = { "content-type": "application/json", accept: "application/json" };
-const send = (url, method, body) => fetch(url, { method, headers: JSON_HEADERS, body: body && JSON.stringify(body) });
+const send = (url, method, body) =>
+  fetch(url, { method, headers: { "content-type": "application/json", accept: "application/json" }, body: body && JSON.stringify(body) });
+// A reply's JSON body; one without (a 204, a proxy error page) reads as {errors: [status text]}.
+const readReply = (res) => res.json().catch(() => ({ errors: [res.statusText] }));
 // The current page, freshly rendered by the server.
 const fetchPage = async () => new DOMParser().parseFromString(await fetch(location.href).then((r) => r.text()), "text/html");
 // A row's key fields: data-key, space-separated, default "item".
@@ -42,7 +44,7 @@ document.addEventListener("submit", async (event) => {
     else await refresh(form);
     return;
   }
-  const reply = await res.json().catch(() => ({ errors: [res.statusText] }));
+  const reply = await readReply(res);
   const p = document.createElement("p");
   p.className = "form-errors error";
   p.setAttribute("role", "alert");
@@ -113,7 +115,7 @@ async function closeCell(cell, value) {
   if (method === "POST") body = rest;
   show(value);
   const res = await send(url, method, body);
-  const reply = await res.json().catch(() => ({ errors: [res.statusText] }));
+  const reply = await readReply(res);
   if (!res.ok) {
     delete row.creating;
     created();
@@ -229,9 +231,9 @@ function autosubmit(t) {
   t.form.requestSubmit();
 }
 document.addEventListener("change", (e) => autosubmit(e.target));
-document.addEventListener("focusout", (e) => e.target.type === "month" && autosubmit(e.target));
-
 document.addEventListener("focusout", (e) => {
+  if (e.target.type === "month") autosubmit(e.target);
+  // An empty search field folds back to its icon.
   const input = e.target.closest?.(".toolbar-search input[type=search]");
   if (input && !input.value) input.closest(".toolbar-search").classList.remove("open");
 });
@@ -255,8 +257,6 @@ async function syncRows(tbody, focusRow) {
     }
     swap(document.querySelector(".totals"), doc.querySelector(".totals"));
   };
-  // Keep focus on the toggled row's check, which the update replaces.
-  const refocus = () => focusRow?.querySelector(".check")?.focus({ preventScroll: true });
   // Rows glide to their new place (FLIP): the real rows move inside the table, so the table
   // box clips them like any content. View transitions draw over the page instead and leak
   // out of a scrolled table on browsers without nested groups (every iOS browser).
@@ -267,7 +267,8 @@ async function syncRows(tbody, focusRow) {
       const dy = top - r.getBoundingClientRect().top;
       if (dy) r.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
     }
-  refocus();
+  // Keep focus on the toggled row's check, which the update replaced.
+  focusRow?.querySelector(".check")?.focus({ preventScroll: true });
 }
 
 // Two-state theme toggle: "system" or the opposite of what the system shows, stored literally.

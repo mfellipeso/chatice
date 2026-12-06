@@ -10,9 +10,9 @@
 </select>{% endmacro %}
 
 {# Language select; blank current picks pt-BR. #}
-{% macro locale_select(tr, label, locales, current) %}<label for="locale">{{ label }}</label>
+{% macro locale_select(tr, label, current) %}<label for="locale">{{ label }}</label>
 <select id="locale" name="locale">
-  {% for l in locales %}<option value="{{ l }}"{% if **l == *current || (current.is_empty() && *l == "pt-BR") %} selected{% endif %}>{{ tr.t(format!("lang.{}", l).as_str()) }}</option>{% endfor %}
+  {% for l in crate::i18n::LOCALES %}<option value="{{ l }}"{% if *l == *current || (current.is_empty() && l == "pt-BR") %} selected{% endif %}>{{ tr.t(format!("lang.{}", l).as_str()) }}</option>{% endfor %}
 </select>{% endmacro %}
 
 {# New password and its confirmation. #}
@@ -23,6 +23,9 @@
 
 {# Breadcrumb from home; parent is optional. #}
 {% macro crumbs(tr, parent_href, parent, current) %}<nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a>{% if !parent_href.is_empty() %}<a href="{{ parent_href }}">{{ parent }}</a>{% endif %}<span aria-current="page">{{ current }}</span></nav>{% endmacro %}
+
+{# Progress bar filled to pct (0..=1); class adds a variant, title a tooltip. #}
+{% macro meter(class, title, pct) %}<span class="meter{% if !class.is_empty() %} {{ class }}{% endif %}"{% if !title.is_empty() %} title="{{ title }}"{% endif %}><span style="width: {{ "{:.1}"|format(pct * 100.0) }}%"></span></span>{% endmacro %}
 
 {# Ink checkbox: PATCHes {field: next} to url. #}
 {% macro check(url, field, next, checked, label) %}<form{% if !url.is_empty() %} action="{{ url }}"{% endif %} data-method="PATCH"{% if url.is_empty() %} hidden{% endif %}>

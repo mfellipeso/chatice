@@ -22,7 +22,7 @@
       <h2 class="pane-title">{% call ui::icon("pot") %}{% endcall %} {% call ui::cell("name", tr.t("pots.name"), tr.t("pots.name"), "", p.name, "") %}{% endcall %}</h2>
       <p class="pot-balance">{{ tr.money(p.balance) }}</p>
       {% if let Some(t) = p.target %}
-      <span class="meter save" title="{{ tr.percent(p.progress()) }}"><span style="width: {{ "{:.1}"|format(p.progress() * 100.0) }}%"></span></span>
+      {% call ui::meter("save", tr.percent(p.progress()), p.progress()) %}{% endcall %}
       <p class="pot-line dim"><span>{{ tr.percent(p.progress()) }}</span><span>{{ tr.t("pots.missing") }} {{ tr.money((t - p.balance).max(0.0)) }}</span></p>
       {% endif %}
       <p class="pot-line dim"><span>{{ tr.t("pots.goal") }}: {% call ui::money(tr, "target", tr.t("pots.goal"), p.target) %}{% endcall %}</span><span>{{ tr.t("pots.until") }}: {% call ui::cell("target_date", tr.t("pots.until"), "—", "", tr.date(p.target_date.as_deref().unwrap_or("")), "") %}{% endcall %}</span></p>

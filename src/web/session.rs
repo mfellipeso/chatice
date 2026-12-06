@@ -29,9 +29,10 @@ pub fn start(
 fn secure(state: &WebState) -> bool {
     let u = state.public_url.as_str();
     u.starts_with("https://")
-        || ["http://localhost", "http://127.0.0.1"]
-            .iter()
-            .any(|p| u == *p || u.starts_with(&format!("{p}:")) || u.starts_with(&format!("{p}/")))
+        || ["http://localhost", "http://127.0.0.1"].iter().any(|p| {
+            u.strip_prefix(p)
+                .is_some_and(|r| r.is_empty() || r.starts_with([':', '/']))
+        })
 }
 
 pub fn cookie_name(state: &WebState) -> &'static str {
@@ -55,25 +56,17 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|(_, v)| v.to_string())
 }
 
-fn attrs(state: &WebState) -> &'static str {
-    if secure(state) {
-        "; Path=/; HttpOnly; Secure; SameSite=Strict"
-    } else {
-        "; Path=/; HttpOnly; SameSite=Strict"
-    }
-}
-
 pub fn set_cookie(state: &WebState, token: &str, ttl_hours: i64) -> String {
+    let secure = if secure(state) { "; Secure" } else { "" };
     format!(
-        "{}={token}{}; Max-Age={}",
+        "{}={token}; Path=/; HttpOnly{secure}; SameSite=Strict; Max-Age={}",
         cookie_name(state),
-        attrs(state),
         ttl_hours * 3600
     )
 }
 
 pub fn clear_cookie(state: &WebState) -> String {
-    format!("{}={}; Max-Age=0", cookie_name(state), attrs(state))
+    set_cookie(state, "", 0)
 }
 
 /// The logged-in household user, or a redirect to the login page.
