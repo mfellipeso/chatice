@@ -397,11 +397,7 @@ async fn variable_context_goes_last_so_the_prompt_prefix_stays_cacheable() {
         !first.contains("sender_pronouns"),
         "unset pronouns stay out"
     );
-    let today = {
-        let c = a.db.lock().unwrap();
-        conversation::today(&c).unwrap()
-    };
-    assert!(last.contains(&today));
+    assert!(last.contains(&conversation::today()));
 }
 
 #[tokio::test]

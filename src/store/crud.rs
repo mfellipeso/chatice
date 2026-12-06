@@ -45,6 +45,10 @@ pub(crate) fn cents(v: f64) -> i64 {
     (v * 100.0).round() as i64
 }
 
+pub(crate) fn brl(cents: i64) -> f64 {
+    cents as f64 / 100.0
+}
+
 fn select_expr(&(field, col, kind, _): &(&str, &str, Kind, bool)) -> String {
     match kind {
         Kind::Money => format!("{col} / 100.0 AS {field}"),
@@ -213,15 +217,18 @@ pub fn get(c: &Connection, r: &Resource, id: i64) -> Result<Value, String> {
         .ok_or(format!("{} {id} not found", r.table))
 }
 
-/// Inserts the non-null values; nulls fall back to the column default.
-pub fn insert(c: &Connection, r: &Resource, values: &[(&str, Value)]) -> Result<Value, String> {
+/// Inserts the non-null fields of a JSON object; nulls fall back to the column default.
+pub fn insert(c: &Connection, r: &Resource, values: &Value) -> Result<Value, String> {
     let mut cols = vec![];
     let mut params = vec![];
-    for (field, v) in values.iter().filter(|(_, v)| !v.is_null()) {
+    for (field, v) in values.as_object().into_iter().flatten() {
+        if v.is_null() {
+            continue;
+        }
         let col = r
             .cols
             .iter()
-            .find(|c| c.0 == *field)
+            .find(|c| c.0 == field)
             .ok_or(format!("unknown field: {field}"))?;
         cols.push(col.1);
         params.push(to_sql(col.2, v)?);

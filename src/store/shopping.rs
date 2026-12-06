@@ -14,12 +14,7 @@ pub fn add_item(c: &Connection, a: NewShoppingItem) -> Result<Value, String> {
     insert(
         c,
         &SHOPPING_ITEMS,
-        &[
-            ("list_id", json!(list_id)),
-            ("item", json!(a.item)),
-            ("qty", json!(a.qty)),
-            ("price", json!(a.price)),
-        ],
+        &json!({"list_id": list_id, "item": a.item, "qty": a.qty, "price": a.price}),
     )
 }
 

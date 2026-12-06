@@ -228,7 +228,7 @@ pub async fn home(
     Query(q): Query<Filter>,
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    let month = month_or_now(&state, &q.month)?;
+    let month = month_or_now(&q.month);
     let lists = call(
         &state,
         "shopping_lists_list",
@@ -271,10 +271,10 @@ fn non_empty(s: &str) -> Option<&str> {
 }
 
 /// The picked month, else the current one.
-fn month_or_now(state: &WebState, m: &str) -> Result<String, Response> {
+fn month_or_now(m: &str) -> String {
     match pick_month(m) {
-        m if !m.is_empty() => Ok(m),
-        _ => today(state).map(|d| d[..7].to_string()),
+        m if !m.is_empty() => m,
+        _ => conversation::today()[..7].to_string(),
     }
 }
 
@@ -455,7 +455,7 @@ pub async fn balance(
     Query(s): Query<Filter>,
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    let month = month_or_now(&state, &s.month)?;
+    let month = month_or_now(&s.month);
     let b = call(
         &state,
         "balance",
@@ -497,13 +497,6 @@ fn household(state: &WebState) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn today(state: &WebState) -> Result<String, Response> {
-    match state.db.lock().map(|c| conversation::today(&c)) {
-        Ok(Ok(d)) => Ok(d),
-        _ => Err(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-    }
-}
-
 const TYPE_FILTERS: [(&str, &str); 8] = [
     ("", "type.all"),
     ("one_off", "type.one_off"),
@@ -521,8 +514,8 @@ pub async fn transactions(
     Query(f): Query<Filter>,
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    let today = today(&state)?;
-    let month = month_or_now(&state, &f.month)?;
+    let today = conversation::today();
+    let month = month_or_now(&f.month);
     let kind = TYPE_FILTERS
         .iter()
         .find(|t| !t.0.is_empty() && t.0 == f.status)
@@ -587,7 +580,7 @@ pub async fn fixed_bills(
     Query(s): Query<Filter>,
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    let month = month_or_now(&state, &s.month)?;
+    let month = month_or_now(&s.month);
     let fixed: Vec<FixedBill> = rows(&call(
         &state,
         "fixed_bills_list",

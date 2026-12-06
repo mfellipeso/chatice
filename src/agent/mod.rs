@@ -90,9 +90,9 @@ impl Agent {
         text: &str,
     ) -> Result<Turn, String> {
         let _busy = self.busy.lock().await;
-        let (now, summary, history) = self.with_db(|c| {
+        let now = conversation::now();
+        let (summary, history) = self.with_db(|c| {
             Ok((
-                conversation::now(c)?,
                 conversation::summary(c, chat)?,
                 conversation::history(c, chat)?,
             ))
@@ -193,12 +193,8 @@ impl Agent {
             Message::new("system", prompt::MAINTAIN),
             Message::new("user", input),
         ];
-        let defs: Vec<Value> = tool_defs()
-            .iter()
-            .filter(|d| is_agent_tool(&d["function"]["name"]))
-            .cloned()
-            .collect();
-        match self.tool_loop(&mut messages, &defs).await {
+        // Memory and note tools only: build_tool_defs lists them first.
+        match self.tool_loop(&mut messages, &tool_defs()[..5]).await {
             Ok(t) => info!(tool_calls = t.calls.len(), "memory maintained"),
             Err(e) => warn!(error = %e, "memory maintenance failed"),
         }
@@ -212,17 +208,20 @@ impl Agent {
         stored: &[(String, String)],
     ) -> Result<(), String> {
         let old = &stored[..stored.len().saturating_sub(self.keep)];
-        let transcript: Vec<String> = old.iter().map(|(r, c)| format!("{r}: {c}")).collect();
+        let transcript = old
+            .iter()
+            .map(|(r, c)| format!("{r}: {c}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let input = format!(
-            "Previous summary:\n{}\n\nConversation:\n{}",
+            "Previous summary:\n{}\n\nConversation:\n{transcript}",
             previous.unwrap_or("(none)"),
-            transcript.join("\n")
         );
         let messages = [
             Message::new("system", prompt::COMPACT),
             Message::new("user", input),
         ];
-        self.maintain(&transcript.join("\n")).await;
+        self.maintain(&transcript).await;
         let summary = self.chat(&messages, &[]).await?.content;
         self.with_db(|c| conversation::compact(c, chat, self.keep, &summary))?;
         info!(chat, compacted = old.len(), "history compacted");
@@ -324,11 +323,6 @@ struct ToolUse {
     arguments: Value,
 }
 
-fn is_agent_tool(name: &Value) -> bool {
-    name.as_str()
-        .is_some_and(|n| n.starts_with("memory_") || n.starts_with("note_"))
-}
-
 /// Registry tools ranked for a search: every whitespace-separated term is a case-insensitive
 /// regex (matched literally when it does not compile). Per term: the exact name scores 10, a
 /// name match 5, each description match 1 (at most 3). Hits carry their input schema, ready
@@ -385,51 +379,36 @@ fn tool_defs() -> &'static [Value] {
 }
 
 fn build_tool_defs() -> Vec<Value> {
-    let schema = |s: schemars::Schema| serde_json::to_value(s).unwrap_or_default();
-    let memory = [
-        (
-            "memory_read",
-            "Read your long-term memory file.",
-            schema(schemars::schema_for!(MemoryRead)),
-        ),
+    use tools::schema;
+    // Order matters: maintain() takes the first five (memory and notes).
+    [
+        ("memory_read", "Read your long-term memory file.", schema::<MemoryRead>()),
         (
             "memory_write",
             "Rewrite your long-term memory: a short index linking notes as [[slug]] (full replacement, markdown, English).",
-            schema(schemars::schema_for!(MemoryWrite)),
+            schema::<MemoryWrite>(),
         ),
-        (
-            "note_list",
-            "List your notes (slug and title).",
-            schema(schemars::schema_for!(NoteList)),
-        ),
-        (
-            "note_read",
-            "Read one note.",
-            schema(schemars::schema_for!(NoteRead)),
-        ),
+        ("note_list", "List your notes (slug and title).", schema::<NoteList>()),
+        ("note_read", "Read one note.", schema::<NoteRead>()),
         (
             "note_write",
             "Create or replace a note (full content, markdown, English). Empty content deletes it.",
-            schema(schemars::schema_for!(NoteWrite)),
+            schema::<NoteWrite>(),
         ),
-    ];
-    let finder = [
         (
             "tool_search",
             "Find the household tools for a task: query is one or more regex terms over tool names and descriptions (e.g. \"bill|boleto\", \"^pots_\"). Returns the best matches with their input schema.",
-            schema(schemars::schema_for!(ToolSearch)),
+            schema::<ToolSearch>(),
         ),
         (
             "tool_use",
             "Run a household tool found with tool_search: name plus its arguments object.",
-            schema(schemars::schema_for!(ToolUse)),
+            schema::<ToolUse>(),
         ),
-    ];
-    memory
-        .into_iter()
-        .chain(finder)
-        .map(|(name, description, parameters)| {
-            json!({"type": "function", "function": {"name": name, "description": description, "parameters": parameters}})
-        })
-        .collect()
+    ]
+    .into_iter()
+    .map(|(name, description, parameters)| {
+        json!({"type": "function", "function": {"name": name, "description": description, "parameters": parameters}})
+    })
+    .collect()
 }

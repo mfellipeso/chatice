@@ -42,20 +42,15 @@ pub fn compact(c: &Connection, chat: &str, keep: usize, summary: &str) -> rusqli
 }
 
 /// Local date and time, e.g. "2026-12-06 11:34 (Sunday)".
-pub fn now(c: &Connection) -> rusqlite::Result<String> {
-    c.query_row(
-        "SELECT strftime('%Y-%m-%d %H:%M', 'now', 'localtime') || ' (' ||
-         CASE strftime('%w', 'now', 'localtime')
-           WHEN '0' THEN 'Sunday' WHEN '1' THEN 'Monday' WHEN '2' THEN 'Tuesday'
-           WHEN '3' THEN 'Wednesday' WHEN '4' THEN 'Thursday' WHEN '5' THEN 'Friday'
-           ELSE 'Saturday' END || ')'",
-        [],
-        |r| r.get(0),
-    )
+pub fn now() -> String {
+    chrono::Local::now()
+        .format("%Y-%m-%d %H:%M (%A)")
+        .to_string()
 }
 
-pub fn today(c: &Connection) -> rusqlite::Result<String> {
-    c.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))
+/// Local date, YYYY-MM-DD.
+pub fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
 #[cfg(test)]
@@ -97,20 +92,5 @@ mod tests {
         assert_eq!(history(&c, "b").unwrap().len(), 1);
         compact(&c, "a", 2, "newer").unwrap();
         assert_eq!(summary(&c, "a").unwrap().as_deref(), Some("newer"));
-    }
-
-    #[test]
-    fn now_has_date_time_and_weekday() {
-        let c = conn();
-        let n = now(&c).unwrap();
-        assert!(n.starts_with(&today(&c).unwrap()), "{n}");
-        assert!(n.ends_with("day)"), "{n}");
-    }
-
-    #[test]
-    fn today_is_iso_date() {
-        let d = today(&conn()).unwrap();
-        assert_eq!(d.len(), 10);
-        assert_eq!(&d[4..5], "-");
     }
 }

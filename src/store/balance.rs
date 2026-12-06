@@ -1,6 +1,6 @@
 //! A month's balance: money in (monthly incomes marked received + deposits) minus expenses.
 
-use super::crud::cents;
+use super::crud::{brl, cents};
 use serde_json::{Value, json};
 
 /// For `month` (default this month): incomes count once marked received for that month.
@@ -13,7 +13,6 @@ pub fn balance(c: &rusqlite::Connection, month: Option<String>) -> Result<Value,
     // What actually left: day-to-day spending plus every bill, fixed bill and card bill
     // already paid (the home's "paid out"), without what went into the piggy bank.
     let spent = get(&ov["paid_out"]) - get(&ov["out"]["savings"]);
-    let brl = |cents: i64| cents as f64 / 100.0;
     Ok(json!({
         "month": ov["month"],
         "income_received": brl(received),

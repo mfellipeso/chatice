@@ -1,6 +1,6 @@
 //! One month at a glance for the home page: money in, where it goes, what is due when.
 
-use super::crud::{list, rows};
+use super::crud::{brl, list, rows};
 use super::fixed::{current_month, month_or_current};
 use super::resources::{BILL, CARD_BILL, CARD_USED, POTS, SPEND};
 use crate::domain::ListQuery;
@@ -15,41 +15,10 @@ fn name(i: i64) -> String {
     format!("{:04}-{:02}", (i - 1) / 12, (i - 1) % 12 + 1)
 }
 
-/// Cents in and out of month `m`: (monthly incomes, deposits, cards, bills, fixed, spending,
-/// saved).
-// ponytail: incomes and fixed bills have no history, so past months reuse today's values.
-fn totals(c: &Connection, m: &str) -> Result<[i64; 7], String> {
-    let sql = format!(
-        "SELECT
-            (SELECT COALESCE(SUM(amount_cents), 0) FROM recurrences WHERE kind = 'income'),
-            (SELECT COALESCE(SUM(amount_cents), 0) FROM transactions
-                 WHERE kind = 'income' AND recurrence_id IS NULL AND substr(date, 1, 7) = ?1),
-            (SELECT COALESCE(SUM({CARD_BILL}), 0) FROM cards),
-            (SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE {BILL} AND substr(due_date, 1, 7) = ?1),
-            (SELECT COALESCE(SUM(amount_cents), 0) FROM recurrences WHERE kind = 'expense'),
-            (SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE {SPEND} AND substr(date, 1, 7) = ?1),
-            (SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE kind = 'saving' AND substr(date, 1, 7) = ?1)"
-    );
-    c.query_row(&sql, params![m, index(m)], |r| {
-        let mut t = [0; 7];
-        for (i, v) in t.iter_mut().enumerate() {
-            *v = r.get(i)?;
-        }
-        Ok(t)
-    })
-    .map_err(|e| e.to_string())
-}
-
 pub fn overview(c: &Connection, month: Option<String>) -> Result<Value, String> {
-    let now = current_month(c)?;
-    let m = month_or_current(c, month)?;
-    let today: i64 = c
-        .query_row(
-            "SELECT CAST(strftime('%d', 'now', 'localtime') AS INTEGER)",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(|e| e.to_string())?;
+    let now = current_month();
+    let m = month_or_current(month)?;
+    let today = chrono::Datelike::day(&chrono::Local::now()) as i64;
     // A day of month m that has already passed (every day of a past month).
     let gone = |day: i64| m < now || (m == now && day < today);
     let status = |paid: bool, day: i64| {
@@ -61,14 +30,36 @@ pub fn overview(c: &Connection, month: Option<String>) -> Result<Value, String> 
             "open"
         }
     };
-    let brl = |cents: i64| cents as f64 / 100.0;
+
+    // Cents in and out of a month: (monthly incomes, deposits, cards, bills, fixed, spending,
+    // saved).
+    // ponytail: incomes and fixed bills have no history, so past months reuse today's values.
+    let totals = format!(
+        "SELECT
+            (SELECT COALESCE(SUM(amount_cents), 0) FROM recurrences WHERE kind = 'income'),
+            (SELECT COALESCE(SUM(amount_cents), 0) FROM transactions
+                 WHERE kind = 'income' AND recurrence_id IS NULL AND substr(date, 1, 7) = ?1),
+            (SELECT COALESCE(SUM({CARD_BILL}), 0) FROM cards),
+            (SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE {BILL} AND substr(due_date, 1, 7) = ?1),
+            (SELECT COALESCE(SUM(amount_cents), 0) FROM recurrences WHERE kind = 'expense'),
+            (SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE {SPEND} AND substr(date, 1, 7) = ?1),
+            (SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE kind = 'saving' AND substr(date, 1, 7) = ?1)"
+    );
 
     // The last six months, ending with m.
     let mut history = Vec::new();
     let mut t = [0; 7];
     for i in (index(&m) - 5)..=index(&m) {
         let h = name(i);
-        t = totals(c, &h)?;
+        t = c
+            .query_row(&totals, params![h, i], |r| {
+                let mut t = [0; 7];
+                for (k, v) in t.iter_mut().enumerate() {
+                    *v = r.get(k)?;
+                }
+                Ok(t)
+            })
+            .map_err(|e| e.to_string())?;
         let out: i64 = t[2..].iter().sum();
         history.push(json!({"month": h, "money_in": brl(t[0] + t[1]), "money_out": brl(out)}));
     }
@@ -164,7 +155,7 @@ pub fn overview(c: &Connection, month: Option<String>) -> Result<Value, String> 
             "day": day, "kind": kind, "name": name, "amount": brl(*amount), "status": status, "id": id,
         })).collect::<Vec<_>>(),
         "cards": card_list,
-        "pots": list(c, &POTS, ListQuery { per_page: Some(100), ..Default::default() })?["data"],
+        "pots": list(c, &POTS, ListQuery { per_page: Some(100), ..Default::default() })?["data"].take(),
         "history": history,
     }))
 }

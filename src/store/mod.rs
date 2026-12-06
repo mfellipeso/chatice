@@ -16,8 +16,8 @@ mod shopping;
 pub mod users;
 
 pub use balance::balance;
-pub use crud::{delete, insert, list, update};
-pub use fixed::{list_fixed, list_incomes, month as valid_month, pay as pay_fixed};
+pub use crud::{Resource, delete, insert, list, update};
+pub use fixed::{list_marked, month as valid_month, pay as pay_fixed};
 pub use ledger::update_transaction;
 pub use overview::overview;
 pub use pots::{move_pot, pay_card};

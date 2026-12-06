@@ -262,12 +262,7 @@ fn matcher_semantics() {
 async fn evals() {
     let cfg = Config::from(|k| std::env::var(k).ok());
     let mut failures = vec![];
-    let month = {
-        let db = store::open(":memory:").unwrap();
-        let c = db.lock().unwrap();
-        conversation::today(&c).unwrap()[..7].to_string()
-    };
-    let all = cases(&month);
+    let all = cases(&conversation::today()[..7]);
     for (i, case) in all.iter().enumerate() {
         let db = store::open(":memory:").unwrap();
         for (tool, args) in &case.seed {

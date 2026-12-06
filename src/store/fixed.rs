@@ -2,8 +2,7 @@
 //! its ledger entry for that month.
 
 use super::crud::Resource;
-use super::crud::{list, rows};
-use super::resources::{FIXED_BILLS, INCOME_SOURCES};
+use super::crud::{brl, list, rows};
 use crate::domain::{FixedPayment, ListQuery};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -26,35 +25,22 @@ pub fn month(m: &str) -> Result<&str, String> {
     }
 }
 
-pub fn current_month(c: &Connection) -> Result<String, String> {
-    c.query_row("SELECT strftime('%Y-%m', 'now', 'localtime')", [], |r| {
-        r.get(0)
-    })
-    .map_err(|e| e.to_string())
+pub fn current_month() -> String {
+    chrono::Local::now().format("%Y-%m").to_string()
 }
 
 /// The given month, validated, or this month.
-pub(super) fn month_or_current(c: &Connection, m: Option<String>) -> Result<String, String> {
+pub(super) fn month_or_current(m: Option<String>) -> Result<String, String> {
     match m {
         Some(m) => Ok(month(&m)?.to_string()),
-        None => current_month(c),
+        None => Ok(current_month()),
     }
 }
 
-/// The fixed bills with `paid` (and `paid_amount`, what that payment was) for the given month
-/// (default: this month).
-pub fn list_fixed(c: &Connection, q: ListQuery) -> Result<Value, String> {
-    list_marked(c, &FIXED_BILLS, q)
-}
-
-/// The monthly incomes with `paid` (received) for the given month (default: this month).
-pub fn list_incomes(c: &Connection, q: ListQuery) -> Result<Value, String> {
-    list_marked(c, &INCOME_SOURCES, q)
-}
-
-/// A recurrence list page with `paid`, `paid_amount` and `month` on each row.
-fn list_marked(c: &Connection, r: &Resource, mut q: ListQuery) -> Result<Value, String> {
-    let m = month_or_current(c, q.month.take())?;
+/// A recurrence list page (fixed bills, monthly incomes) with `paid` (received),
+/// `paid_amount` (what that payment was) and `month` on each row; default month: this one.
+pub fn list_marked(c: &Connection, r: &Resource, mut q: ListQuery) -> Result<Value, String> {
+    let m = month_or_current(q.month.take())?;
     let mut page = list(c, r, q)?;
     let paid: HashMap<i64, i64> = rows(
         c,
@@ -68,7 +54,7 @@ fn list_marked(c: &Connection, r: &Resource, mut q: ListQuery) -> Result<Value, 
     for row in page["data"].as_array_mut().into_iter().flatten() {
         let paid = row["id"].as_i64().and_then(|id| paid.get(&id).copied());
         row["paid"] = json!(paid.is_some());
-        row["paid_amount"] = json!(paid.map(|c| c as f64 / 100.0));
+        row["paid_amount"] = json!(paid.map(brl));
         row["month"] = json!(&m);
     }
     Ok(page)

@@ -1,6 +1,6 @@
 //! Monthly report and the income-proportional split of shared expenses.
 
-use super::crud::rows;
+use super::crud::{brl, rows};
 use super::resources::SPEND;
 use crate::domain::ReportQuery;
 use rusqlite::Connection;
@@ -52,22 +52,22 @@ pub fn report(c: &Connection, q: ReportQuery) -> Result<Value, String> {
             let paid = find(&paid, p);
             json!({
                 "person": p,
-                "income": find(&incomes, p) as f64 / 100.0,
+                "income": brl(find(&incomes, p)),
                 "share": (share * 10000.0).round() / 10000.0,
-                "should_pay": should as f64 / 100.0,
-                "paid": paid as f64 / 100.0,
-                "balance": (paid - should) as f64 / 100.0,
+                "should_pay": brl(should),
+                "paid": brl(paid),
+                "balance": brl(paid - should),
             })
         })
         .collect();
     let by_category: Vec<Value> = by_category
         .iter()
-        .map(|(k, v)| json!({"category": k, "total": *v as f64 / 100.0}))
+        .map(|(k, v)| json!({"category": k, "total": brl(*v)}))
         .collect();
     Ok(json!({
         "month": m,
-        "total": total as f64 / 100.0,
-        "shared_total": shared_total as f64 / 100.0,
+        "total": brl(total),
+        "shared_total": brl(shared_total),
         "by_category": by_category,
         "split": split,
     }))
