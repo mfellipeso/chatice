@@ -840,6 +840,15 @@ async fn static_files_are_versioned_and_cached_for_good() {
 }
 
 #[tokio::test]
+async fn ui_uses_the_system_fonts_without_a_font_cdn() {
+    let c = ctx();
+    let page = get(&c.app, "/login", None).await;
+    assert!(!page.body.contains("fonts.googleapis.com"));
+    let css = get(&c.app, "/static/app.css", None).await;
+    assert!(css.body.contains("--sans: -apple-system"));
+}
+
+#[tokio::test]
 async fn stylesheet_is_served() {
     let c = ctx();
     let res = get(&c.app, "/static/app.css", None).await;

@@ -7,9 +7,6 @@
   <script>try{document.querySelector('meta[name="color-scheme"]').content=localStorage.getItem("color-scheme")??"light dark"}catch(e){}</script>
   {% block head %}{% endblock %}
   <title>{% block title %}{{ tr.t("app.title") }}{% endblock %}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&display=swap">
   {% let v = crate::web::asset_version() %}
   <link rel="manifest" href="/static/manifest.webmanifest?v={{ v }}">
   <link rel="icon" href="/static/icon-32.png?v={{ v }}" sizes="32x32" type="image/png">
