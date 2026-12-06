@@ -51,16 +51,6 @@ fn appender(dir: &str) -> RollingFileAppender {
 }
 
 /// The JSON file layer, generic over the writer so tests can capture it.
-/// One INFO line per HTTP request and response (method, uri, status, latency).
-pub fn http() -> tower_http::trace::TraceLayer<
-    tower_http::classify::SharedClassifier<tower_http::classify::ServerErrorsAsFailures>,
-> {
-    use tower_http::trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer};
-    TraceLayer::new_for_http()
-        .on_request(DefaultOnRequest::new().level(tracing::Level::INFO))
-        .on_response(DefaultOnResponse::new().level(tracing::Level::INFO))
-}
-
 pub fn json_layer<S, W>(writer: W, env: &str) -> impl Layer<S>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,

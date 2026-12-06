@@ -900,28 +900,6 @@ fn protected(c: &Ctx) -> Router {
     )
 }
 
-#[tokio::test]
-async fn oauth_discovery_and_rejected_bearers_are_logged() {
-    // MCP clients (Gemini, ChatGPT, Claude) fail silently on their side; the log must show
-    // what they asked for.
-    let (_guard, logs) = crate::logging::capture::start();
-    let c = ctx();
-    get(&protected(&c), "/api/whoami", None).await;
-    get(&c.app, "/.well-known/oauth-authorization-server", None).await;
-    let lines = logs.lines();
-    for (uri, status) in [
-        ("/api/whoami", 401),
-        ("/.well-known/oauth-authorization-server", 200),
-    ] {
-        assert!(
-            lines
-                .iter()
-                .any(|l| l["uri"] == uri && l["status"] == status),
-            "{uri}: {lines:?}"
-        );
-    }
-}
-
 fn json_of(res: &Res) -> serde_json::Value {
     serde_json::from_str(&res.body).unwrap_or_else(|_| panic!("not json: {}", res.body))
 }

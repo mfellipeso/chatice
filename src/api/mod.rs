@@ -23,6 +23,8 @@ use axum::routing::{get, patch};
 use axum::{Json, Router};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
+use tower_http::trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer};
+use tracing::Level;
 
 #[cfg(test)]
 mod tests;
@@ -36,6 +38,11 @@ pub fn router(db: Db) -> Router {
             patch(update).put(update).delete(remove),
         )
         .with_state(db)
+        .layer(
+            TraceLayer::new_for_http()
+                .on_request(DefaultOnRequest::new().level(Level::INFO))
+                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+        )
 }
 
 fn run(db: &Db, resource: &str, op: &str, args: Value) -> Response {
