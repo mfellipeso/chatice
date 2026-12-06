@@ -68,7 +68,26 @@ fn to_sql(kind: Kind, v: &Value) -> Result<Sql, String> {
     })
 }
 
-fn rows(c: &Connection, r: &Resource, sql: &str, params: Vec<Sql>) -> Result<Vec<Value>, String> {
+/// Every row of `sql`, mapped by `f`.
+pub(super) fn rows<T>(
+    c: &Connection,
+    sql: &str,
+    p: impl rusqlite::Params,
+    f: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>,
+) -> Result<Vec<T>, String> {
+    let mut stmt = c.prepare(sql).map_err(|e| e.to_string())?;
+    stmt.query_map(p, f)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())
+}
+
+fn json_rows(
+    c: &Connection,
+    r: &Resource,
+    sql: &str,
+    params: Vec<Sql>,
+) -> Result<Vec<Value>, String> {
     let mut stmt = c.prepare(sql).map_err(|e| e.to_string())?;
     let names: Vec<String> = stmt.column_names().map(|s| s.to_string()).collect();
     let kinds: Vec<Kind> = names
@@ -168,7 +187,7 @@ pub fn list(c: &Connection, r: &Resource, q: ListQuery) -> Result<Value, String>
     let total: i64 = c
         .query_row(
             &format!("SELECT COUNT(*) FROM {} WHERE {where_sql}", r.table),
-            params_from_iter(params.clone()),
+            params_from_iter(&params),
             |row| row.get(0),
         )
         .map_err(|e| e.to_string())?;
@@ -177,7 +196,7 @@ pub fn list(c: &Connection, r: &Resource, q: ListQuery) -> Result<Value, String>
         r.table,
         (page - 1) * per_page
     );
-    let data = rows(c, r, &sql, params)?;
+    let data = json_rows(c, r, &sql, params)?;
     Ok(json!({"data": data, "page": page, "per_page": per_page, "total": total}))
 }
 
@@ -189,7 +208,7 @@ pub fn get(c: &Connection, r: &Resource, id: i64) -> Result<Value, String> {
         r.table,
         r.scope
     );
-    rows(c, r, &sql, vec![Sql::Integer(id)])?
+    json_rows(c, r, &sql, vec![Sql::Integer(id)])?
         .pop()
         .ok_or(format!("{} {id} not found", r.table))
 }

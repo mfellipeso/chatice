@@ -1,11 +1,13 @@
 //! Fixed bills are paid, and monthly incomes received, month by month: marking one records
 //! its ledger entry for that month.
 
-use super::crud::list;
+use super::crud::Resource;
+use super::crud::{list, rows};
 use super::resources::{FIXED_BILLS, INCOME_SOURCES};
 use crate::domain::{FixedPayment, ListQuery};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// "YYYY-MM", or an error naming the bad value.
 pub fn month(m: &str) -> Result<&str, String> {
@@ -31,40 +33,43 @@ pub fn current_month(c: &Connection) -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
+/// The given month, validated, or this month.
+pub(super) fn month_or_current(c: &Connection, m: Option<String>) -> Result<String, String> {
+    match m {
+        Some(m) => Ok(month(&m)?.to_string()),
+        None => current_month(c),
+    }
+}
+
 /// The fixed bills with `paid` (and `paid_amount`, what that payment was) for the given month
 /// (default: this month).
-pub fn list_fixed(c: &Connection, mut q: ListQuery) -> Result<Value, String> {
-    let m = match q.month.take() {
-        Some(m) => month(&m)?.to_string(),
-        None => current_month(c)?,
-    };
-    marks(c, list(c, &FIXED_BILLS, q)?, &m)
+pub fn list_fixed(c: &Connection, q: ListQuery) -> Result<Value, String> {
+    list_marked(c, &FIXED_BILLS, q)
 }
 
 /// The monthly incomes with `paid` (received) for the given month (default: this month).
-pub fn list_incomes(c: &Connection, mut q: ListQuery) -> Result<Value, String> {
-    let m = match q.month.take() {
-        Some(m) => month(&m)?.to_string(),
-        None => current_month(c)?,
-    };
-    marks(c, list(c, &INCOME_SOURCES, q)?, &m)
+pub fn list_incomes(c: &Connection, q: ListQuery) -> Result<Value, String> {
+    list_marked(c, &INCOME_SOURCES, q)
 }
 
-/// Adds `paid`, `paid_amount` and `month` to each recurrence row of a list page.
-fn marks(c: &Connection, mut page: Value, m: &str) -> Result<Value, String> {
-    let mut stmt = c
-        .prepare(
-            "SELECT amount_cents FROM transactions WHERE recurrence_id = ? AND recurrence_month = ?",
-        )
-        .map_err(|e| e.to_string())?;
+/// A recurrence list page with `paid`, `paid_amount` and `month` on each row.
+fn list_marked(c: &Connection, r: &Resource, mut q: ListQuery) -> Result<Value, String> {
+    let m = month_or_current(c, q.month.take())?;
+    let mut page = list(c, r, q)?;
+    let paid: HashMap<i64, i64> = rows(
+        c,
+        "SELECT recurrence_id, amount_cents FROM transactions
+         WHERE recurrence_id IS NOT NULL AND recurrence_month = ?1",
+        [&m],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?
+    .into_iter()
+    .collect();
     for row in page["data"].as_array_mut().into_iter().flatten() {
-        let paid: Option<i64> = stmt
-            .query_row(params![row["id"].as_i64(), m], |r| r.get(0))
-            .optional()
-            .map_err(|e| e.to_string())?;
+        let paid = row["id"].as_i64().and_then(|id| paid.get(&id).copied());
         row["paid"] = json!(paid.is_some());
         row["paid_amount"] = json!(paid.map(|c| c as f64 / 100.0));
-        row["month"] = json!(m);
+        row["month"] = json!(&m);
     }
     Ok(page)
 }

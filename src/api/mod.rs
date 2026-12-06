@@ -46,25 +46,30 @@ pub fn router(db: Db) -> Router {
 }
 
 fn run(db: &Db, resource: &str, op: &str, args: Value) -> Response {
-    let name = format!("{resource}_{op}");
-    if !tools::specs().iter().any(|s| s.name == name) {
-        return errors(StatusCode::NOT_FOUND, format!("no route for {resource}"));
+    match tools::call(db, &format!("{resource}_{op}"), args) {
+        Err(e) if e.starts_with("unknown tool") => {
+            errors(StatusCode::NOT_FOUND, format!("no route for {resource}"))
+        }
+        Ok(v) if op == "list" => Json(v).into_response(),
+        result => reply(op, result, &format!("/api/{resource}/{{id}}")),
     }
-    match tools::call(db, &name, args) {
-        Ok(v) => match op {
-            "list" => Json(v).into_response(),
-            "create" => {
-                let location = format!("/api/{resource}/{}", v["id"]);
-                (
-                    StatusCode::CREATED,
-                    [(header::LOCATION, location)],
-                    Json(json!({"data": v})),
-                )
-                    .into_response()
-            }
-            "delete" => StatusCode::NO_CONTENT.into_response(),
-            _ => Json(json!({"data": v})).into_response(),
-        },
+}
+
+/// A write's reply: 201 {data} + Location (`{id}` filled in) on create, 204 on delete,
+/// 200 {data} otherwise; errors through [`tool_error`].
+pub fn reply(op: &str, result: Result<Value, String>, location: &str) -> Response {
+    match result {
+        Ok(_) if op == "delete" => StatusCode::NO_CONTENT.into_response(),
+        Ok(v) if op == "create" => (
+            StatusCode::CREATED,
+            [(
+                header::LOCATION,
+                location.replace("{id}", &v["id"].to_string()),
+            )],
+            Json(json!({"data": v})),
+        )
+            .into_response(),
+        Ok(v) => Json(json!({"data": v})).into_response(),
         Err(e) => tool_error(op, e),
     }
 }
@@ -100,22 +105,21 @@ async fn list(
     run(&db, &resource, "list", args)
 }
 
-async fn create(State(db): State<Db>, Path(resource): Path<String>, body: Bytes) -> Response {
-    match json_body::<Value>(&body) {
-        Ok(v) => run(&db, &resource, "create", v),
-        Err(r) => r,
-    }
+async fn create(
+    State(db): State<Db>,
+    Path(resource): Path<String>,
+    body: Bytes,
+) -> Result<Response, Response> {
+    Ok(run(&db, &resource, "create", json_body(&body)?))
 }
 
 async fn update(
     State(db): State<Db>,
     Path((resource, id)): Path<(String, i64)>,
     body: Bytes,
-) -> Response {
-    match json_body::<Map<String, Value>>(&body) {
-        Ok(set) => run(&db, &resource, "update", json!({"id": id, "set": set})),
-        Err(r) => r,
-    }
+) -> Result<Response, Response> {
+    let set: Map<String, Value> = json_body(&body)?;
+    Ok(run(&db, &resource, "update", json!({"id": id, "set": set})))
 }
 
 async fn remove(State(db): State<Db>, Path((resource, id)): Path<(String, i64)>) -> Response {

@@ -39,7 +39,7 @@ pub struct ListQuery {
     pub r#type: Option<String>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewExpense {
     /// Amount in BRL, e.g. 23.90.
     pub amount: f64,
@@ -55,7 +55,7 @@ pub struct NewExpense {
     pub shared: Option<bool>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewShoppingList {
     /// Optional name, e.g. the store.
     pub name: Option<String>,
@@ -75,7 +75,7 @@ pub struct NewShoppingItem {
     pub price: Option<f64>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewCard {
     /// Card name, e.g. the bank.
     pub name: String,
@@ -89,7 +89,7 @@ pub struct NewCard {
     pub credit_limit: Option<f64>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewCardCharge {
     pub card_id: i64,
     /// What was bought.
@@ -104,7 +104,7 @@ pub struct NewCardCharge {
     pub category: Option<String>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewIncomeSource {
     /// What the income is, e.g. "Salary".
     pub name: String,
@@ -116,7 +116,7 @@ pub struct NewIncomeSource {
     pub pay_day: Option<i64>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewDeposit {
     /// Where the money came from, e.g. "freelance".
     pub description: String,
@@ -144,7 +144,7 @@ pub struct FixedPayment {
     pub paid: bool,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewBill {
     /// What the bill is, e.g. "Water".
     pub description: String,
@@ -156,7 +156,7 @@ pub struct NewBill {
     pub category: Option<String>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewFixedBill {
     /// What it is, e.g. "Internet".
     pub name: String,
@@ -168,7 +168,7 @@ pub struct NewFixedBill {
     pub method: Option<String>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewWish {
     /// What is wanted, e.g. "TV".
     pub item: String,
@@ -178,7 +178,7 @@ pub struct NewWish {
     pub price: Option<f64>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewTransaction {
     /// What it is, e.g. "Pharmacy".
     pub description: Option<String>,
@@ -195,7 +195,7 @@ pub struct NewTransaction {
     pub method: Option<String>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct NewPot {
     /// e.g. "Cofrinho", "Viagem".
     pub name: String,

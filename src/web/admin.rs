@@ -2,7 +2,7 @@
 //! register household users and link WhatsApp. Nobody can sign up on their own.
 
 use super::WebState;
-use super::pages::{MIN_PASSWORD, guest_locale};
+use super::pages::{MIN_PASSWORD, end_session, guest_locale, see_other};
 use super::session;
 use super::views::{AdminPage, LoginPage, Tr, Typed, WhatsappPage, render};
 use crate::store::sessions::{self, Subject};
@@ -11,7 +11,7 @@ use crate::whatsapp::link::LinkState;
 use crate::{auth, i18n};
 use axum::Form;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use qrcode::QrCode;
 use qrcode::render::svg;
@@ -31,7 +31,6 @@ fn login_page(
         LoginPage {
             tr,
             nav: "admin-login",
-            admin: true,
             error,
             next: String::new(),
             username: String::new(),
@@ -111,25 +110,18 @@ pub async fn login(
         _ => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     info!("admin login");
-    let mut res = Redirect::to("/admin").into_response();
-    if let Ok(v) = session::set_cookie(&state, &token, session::ADMIN_TTL_HOURS).parse() {
-        res.headers_mut().insert(header::SET_COOKIE, v);
-    }
-    res
+    see_other(
+        "/admin",
+        Some(session::set_cookie(
+            &state,
+            &token,
+            session::ADMIN_TTL_HOURS,
+        )),
+    )
 }
 
 pub async fn logout(State(state): State<WebState>, headers: HeaderMap) -> Response {
-    if let (Some(token), Ok(c)) = (
-        session::cookie(&headers, session::cookie_name(&state)),
-        state.db.lock(),
-    ) {
-        let _ = sessions::delete(&c, &token);
-    }
-    let mut res = Redirect::to("/admin").into_response();
-    if let Ok(v) = session::clear_cookie(&state).parse() {
-        res.headers_mut().insert(header::SET_COOKIE, v);
-    }
-    res
+    end_session(&state, &headers, "/admin")
 }
 
 #[derive(Deserialize)]

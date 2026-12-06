@@ -65,7 +65,14 @@ impl Llm {
             let text = res.text().await.unwrap_or_default();
             return Err(format!("llm returned {status}: {text}"));
         }
-        let v: Value = res.json().await.map_err(|e| format!("llm bad json: {e}"))?;
-        serde_json::from_value(v["message"].clone()).map_err(|e| format!("llm bad message: {e}"))
+        #[derive(Deserialize)]
+        struct Reply {
+            message: Message,
+        }
+        let reply: Reply = res
+            .json()
+            .await
+            .map_err(|e| format!("llm bad reply: {e}"))?;
+        Ok(reply.message)
     }
 }

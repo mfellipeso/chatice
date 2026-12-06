@@ -185,14 +185,14 @@ macro_rules! card_k {
     };
 }
 
-/// The current bill: this bill's installment of every charge.
+/// A bill: its installment of every charge, given k (bills since the charge's first bill).
 macro_rules! card_bill {
-    () => {
+    ($($k:tt)*) => {
         over_charges!(concat!(
             "CASE WHEN ",
-            card_k!(),
+            $($k)*,
             " BETWEEN 0 AND ch.installments - 1 THEN ch.amount_cents / ch.installments + (",
-            card_k!(),
+            $($k)*,
             " = 0) * (ch.amount_cents % ch.installments) ELSE 0 END"
         ))
     };
@@ -213,11 +213,21 @@ macro_rules! card_used {
                 ") * (ch.amount_cents / ch.installments) + ch.amount_cents % ch.installments END"
             )),
             " - CASE WHEN EXISTS (SELECT 1 FROM card_bills b WHERE b.card_id = cards.id AND b.month = strftime('%Y-%m', 'now', 'localtime')) THEN ",
-            card_bill!(),
+            card_bill!(card_k!()),
             " ELSE 0 END)"
         )
     };
 }
+
+/// What is still owed on the card (cents).
+pub const CARD_USED: &str = card_used!();
+
+/// The bill of each card in bill number ?2 (year * 12 + month of the closing), in cents.
+pub const CARD_BILL: &str = card_bill!(
+    "(?2 - ",
+    bill_index!("ch.date", "COALESCE(cards.closing_day, 32)"),
+    ")"
+);
 
 pub const CARDS: Resource = Resource {
     table: "cards",
@@ -228,8 +238,8 @@ pub const CARDS: Resource = Resource {
         ("closing_day", "closing_day", Kind::Int, true),
         ("due_day", "due_day", Kind::Int, true),
         ("credit_limit", "limit_cents", Kind::Money, true),
-        ("bill", card_bill!(), Kind::Money, false),
-        ("used", card_used!(), Kind::Money, false),
+        ("bill", card_bill!(card_k!()), Kind::Money, false),
+        ("used", CARD_USED, Kind::Money, false),
         (
             "available",
             concat!("(limit_cents - ", card_used!(), ")"),

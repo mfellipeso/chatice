@@ -115,7 +115,7 @@ impl Agent {
             prompt::turn(&now, sender, pronouns, locale, text),
         ));
 
-        let mut turn = self.tool_loop(&mut messages, &tool_defs()).await?;
+        let mut turn = self.tool_loop(&mut messages, tool_defs()).await?;
         if turn.reply.is_empty() {
             turn.reply = self.chat(&messages, &[]).await?.content;
         }
@@ -124,12 +124,14 @@ impl Agent {
         }
 
         // Cleanup: only the user text and the final answer are remembered; tool traffic is dropped.
-        let stored = self.with_db(|c| {
+        self.with_db(|c| {
             conversation::append(c, chat, "user", &user)?;
-            conversation::append(c, chat, "assistant", &turn.reply)?;
-            conversation::history(c, chat)
+            conversation::append(c, chat, "assistant", &turn.reply)
         })?;
-        if stored.len() > self.max_history {
+        if history.len() + 2 > self.max_history {
+            let mut stored = history;
+            stored.push(("user".into(), user));
+            stored.push(("assistant".into(), turn.reply.clone()));
             self.compact(chat, summary.as_deref(), &stored).await?;
         }
         Ok(turn)
@@ -144,19 +146,19 @@ impl Agent {
                 turn.reply = reply.content;
                 break;
             }
-            messages.push(reply.clone());
-            for call in reply.tool_calls {
+            let calls = reply.tool_calls.clone();
+            messages.push(reply);
+            for call in calls {
                 let name = call.function.name;
                 let args = call.function.arguments;
-                let out = self.run_tool(&name, args.clone());
                 // tool_use is recorded as the registry tool it ran.
-                let (ran, ran_args) = match (name.as_str(), &args["name"]) {
+                turn.calls.push(match (name.as_str(), &args["name"]) {
                     ("tool_use", Value::String(inner)) => {
                         (inner.clone(), args["arguments"].clone())
                     }
-                    _ => (name.clone(), args),
-                };
-                turn.calls.push((ran, ran_args));
+                    _ => (name.clone(), args.clone()),
+                });
+                let out = self.run_tool(&name, args);
                 let mut msg = Message::new("tool", out.to_string());
                 msg.tool_name = Some(name);
                 messages.push(msg);
@@ -192,8 +194,9 @@ impl Agent {
             Message::new("user", input),
         ];
         let defs: Vec<Value> = tool_defs()
-            .into_iter()
+            .iter()
             .filter(|d| is_agent_tool(&d["function"]["name"]))
+            .cloned()
             .collect();
         match self.tool_loop(&mut messages, &defs).await {
             Ok(t) => info!(tool_calls = t.calls.len(), "memory maintained"),
@@ -248,8 +251,7 @@ impl Agent {
     fn run_tool(&self, name: &str, args: Value) -> Value {
         let result = match name {
             "memory_read" => Ok(json!({"content": memory::read(&self.memory_path)})),
-            "memory_write" => serde_json::from_value::<MemoryWrite>(args)
-                .map_err(|e| format!("invalid arguments: {e}"))
+            "memory_write" => tools::args::<MemoryWrite>(args)
                 .and_then(|a| {
                     let missing = notes::missing_links(&self.notes_dir, &a.content);
                     if !missing.is_empty() {
@@ -265,21 +267,17 @@ impl Agent {
             "note_list" => notes::list(&self.notes_dir).map(|n| {
                 json!(n.into_iter().map(|(slug, title)| json!({"slug": slug, "title": title})).collect::<Vec<_>>())
             }),
-            "note_read" => serde_json::from_value::<NoteRead>(args)
-                .map_err(|e| format!("invalid arguments: {e}"))
+            "note_read" => tools::args::<NoteRead>(args)
                 .and_then(|a| notes::read(&self.notes_dir, &a.slug).map(|c| json!({"slug": a.slug, "content": c}))),
-            "note_write" => serde_json::from_value::<NoteWrite>(args)
-                .map_err(|e| format!("invalid arguments: {e}"))
+            "note_write" => tools::args::<NoteWrite>(args)
                 .and_then(|a| {
                     notes::write(&self.notes_dir, &a.slug, &a.content)?;
                     info!(slug = %a.slug, chars = a.content.chars().count(), "note written");
                     Ok(json!({"ok": true}))
                 }),
-            "tool_search" => serde_json::from_value::<ToolSearch>(args)
-                .map_err(|e| format!("invalid arguments: {e}"))
+            "tool_search" => tools::args::<ToolSearch>(args)
                 .map(|a| json!(search_tools(&a.query, a.limit.unwrap_or(5).clamp(1, 20)))),
-            "tool_use" => serde_json::from_value::<ToolUse>(args)
-                .map_err(|e| format!("invalid arguments: {e}"))
+            "tool_use" => tools::args::<ToolUse>(args)
                 .and_then(|a| tools::call(&self.db, &a.name, a.arguments)),
             // A registry tool called by name (known from the guide) runs directly.
             _ => tools::call(&self.db, name, args),
@@ -350,8 +348,8 @@ pub(crate) fn search_tools(query: &str, limit: usize) -> Vec<Value> {
                 .ok()
         })
         .collect();
-    let mut hits: Vec<(i64, tools::ToolSpec)> = tools::specs()
-        .into_iter()
+    let mut hits: Vec<(i64, &tools::ToolSpec)> = tools::specs()
+        .iter()
         .map(|s| {
             let score = terms
                 .iter()
@@ -381,7 +379,12 @@ pub(crate) fn search_tools(query: &str, limit: usize) -> Vec<Value> {
 
 /// The agent-only memory and note tools plus tool_search / tool_use, in Ollama's function
 /// format. Registry tools are not sent on every round: the model finds them with tool_search.
-fn tool_defs() -> Vec<Value> {
+fn tool_defs() -> &'static [Value] {
+    static DEFS: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    DEFS.get_or_init(build_tool_defs)
+}
+
+fn build_tool_defs() -> Vec<Value> {
     let schema = |s: schemars::Schema| serde_json::to_value(s).unwrap_or_default();
     let memory = [
         (

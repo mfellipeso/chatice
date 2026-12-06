@@ -35,7 +35,7 @@ impl ServerHandler for Mcp {
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let tools = tools::specs()
-            .into_iter()
+            .iter()
             .map(|s| {
                 Tool::new(
                     s.name,

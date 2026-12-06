@@ -3,14 +3,14 @@
 {% block content %}
 <section class="hero month-hero">
   <div>
-    <p class="eyebrow">{{ month_name }}{% if let Some(d) = ov.today %} · {{ tr.t("home.today_is") }} {{ d }}{% endif %}</p>
+    <p class="eyebrow">{{ tr.month(ov.month) }}{% if let Some(d) = ov.today %} · {{ tr.t("home.today_is") }} {{ d }}{% endif %}</p>
     <h1 class="display"><em{% if ov.spare < 0.0 %} class="short"{% endif %}>{{ tr.money(ov.spare) }}</em></h1>
     <p class="lead-serif">{% if ov.spare < 0.0 %}{{ tr.t("home.short_lead") }}{% else %}{{ tr.t("home.spare_lead") }}{% endif %}</p>
   </div>
   <div class="month-side">
     <nav class="month-nav" aria-label="{{ tr.t("home.month") }}">
       <a href="/?month={{ prev }}" aria-label="{{ tr.t("home.prev") }}">{% call ui::icon("left") %}{% endcall %}</a>
-      <span>{{ month_name }}</span>
+      <span>{{ tr.month(ov.month) }}</span>
       <a href="/?month={{ next }}" aria-label="{{ tr.t("home.next") }}">{% call ui::icon("right") %}{% endcall %}</a>
     </nav>
     <dl class="figures">

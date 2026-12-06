@@ -2,12 +2,10 @@
 //! no tokens in the browser.
 
 mod admin;
-mod cards;
 pub mod oauth;
 mod pages;
 mod rest;
 mod session;
-mod shopping;
 mod views;
 
 use crate::store::Db;
@@ -15,8 +13,7 @@ use crate::whatsapp::link::Link;
 use axum::Router;
 use axum::http::header;
 use axum::middleware;
-use axum::response::IntoResponse;
-use axum::routing::{get, patch, post};
+use axum::routing::{MethodRouter, get, patch, post};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -39,33 +36,30 @@ pub fn router(state: WebState) -> Router {
         .route("/login", get(pages::login_page).post(pages::login))
         .route("/logout", post(pages::logout))
         .route("/lang/{code}", get(pages::set_lang))
-        .route(
-            "/shopping",
-            get(pages::shopping_lists).post(shopping::create_list),
-        )
+        .route("/shopping", get(pages::shopping_lists).post(rest::add_list))
         .route(
             "/shopping/{id}",
             get(pages::shopping_list)
-                .patch(shopping::update_list)
-                .delete(shopping::delete_list),
+                .patch(rest::update_list)
+                .delete(rest::delete_list),
         )
-        .route("/shopping/{id}/items", post(shopping::add_item))
+        .route("/shopping/{id}/items", post(rest::add_item))
         .route(
             "/shopping/{id}/items/{item}",
-            patch(shopping::update_item).delete(shopping::delete_item),
+            patch(rest::update_item).delete(rest::delete_item),
         )
-        .route("/cards", get(pages::cards).post(cards::create_card))
+        .route("/cards", get(pages::cards).post(rest::add_card))
         .route(
             "/cards/{id}",
             get(pages::card)
-                .patch(cards::update_card)
-                .delete(cards::delete_card),
+                .patch(rest::update_card)
+                .delete(rest::delete_card),
         )
-        .route("/cards/{id}/charges", post(cards::add_charge))
+        .route("/cards/{id}/charges", post(rest::add_charge))
         .route("/cards/{id}/bills/{month}", patch(rest::pay_card))
         .route(
             "/cards/{id}/charges/{charge}",
-            patch(cards::update_charge).delete(cards::delete_charge),
+            patch(rest::update_charge).delete(rest::delete_charge),
         )
         .route("/balance", get(pages::balance))
         .route("/balance/incomes", post(rest::add_income))
@@ -114,10 +108,31 @@ pub fn router(state: WebState) -> Router {
         .route("/admin/logout", post(admin::logout))
         .route("/admin/users", post(admin::create_user))
         .route("/admin/whatsapp", get(admin::whatsapp))
-        .route("/static/app.css", get(stylesheet))
-        .route("/static/theme.js", get(theme_script))
-        .route("/static/app.js", get(app_script))
-        .route("/static/logo.svg", get(logo))
+        .route(
+            "/static/app.css",
+            asset(
+                "text/css; charset=utf-8",
+                include_str!("../../static/app.css"),
+            ),
+        )
+        .route(
+            "/static/theme.js",
+            asset(
+                "text/javascript; charset=utf-8",
+                include_str!("../../static/theme.js"),
+            ),
+        )
+        .route(
+            "/static/app.js",
+            asset(
+                "text/javascript; charset=utf-8",
+                include_str!("../../static/app.js"),
+            ),
+        )
+        .route(
+            "/static/logo.svg",
+            asset("image/svg+xml", include_str!("../../static/logo.svg")),
+        )
         .route(
             "/.well-known/oauth-protected-resource",
             get(oauth::protected_resource),
@@ -140,30 +155,7 @@ pub fn router(state: WebState) -> Router {
         .with_state(state)
 }
 
-async fn stylesheet() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../../static/app.css"),
-    )
-}
-
-async fn logo() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "image/svg+xml")],
-        include_str!("../../static/logo.svg"),
-    )
-}
-
-async fn app_script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../../static/app.js"),
-    )
-}
-
-async fn theme_script() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../../static/theme.js"),
-    )
+/// A static file compiled into the binary.
+fn asset(kind: &'static str, body: &'static str) -> MethodRouter<WebState> {
+    get(move || async move { ([(header::CONTENT_TYPE, kind)], body) })
 }

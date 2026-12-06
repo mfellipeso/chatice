@@ -79,8 +79,6 @@ pub fn render(status: StatusCode, page: impl Template) -> Response {
 pub struct LoginPage {
     pub tr: Tr,
     pub nav: Nav,
-    /// Admin login: password only.
-    pub admin: bool,
     pub error: Option<String>,
     /// Local path to return to after signing in.
     pub next: String,
@@ -383,8 +381,6 @@ pub struct HomePage {
     pub missing: i64,
     pub report: Report,
     pub ov: Overview,
-    /// "dezembro 2026"
-    pub month_name: String,
     pub prev: String,
     pub next: String,
 }
@@ -440,10 +436,15 @@ pub struct Due {
     pub status: String,
 }
 
+/// Position of a day on the 1..31 strip, in percent.
+fn strip_left(day: i64) -> String {
+    format!("{:.2}", (day as f64 - 0.5) / 31.0 * 100.0)
+}
+
 impl Due {
     /// Position on the 1..31 strip, in percent.
     pub fn left(&self) -> String {
-        format!("{:.2}", (self.day as f64 - 0.5) / 31.0 * 100.0)
+        strip_left(self.day)
     }
     pub fn done(&self) -> bool {
         matches!(self.status.as_str(), "paid" | "received")
@@ -567,8 +568,7 @@ impl Overview {
         self.agenda.iter().filter(|d| d.kind == kind).count()
     }
     pub fn today_left(&self) -> Option<String> {
-        self.today
-            .map(|d| format!("{:.2}", (d as f64 - 0.5) / 31.0 * 100.0))
+        self.today.map(strip_left)
     }
 }
 
