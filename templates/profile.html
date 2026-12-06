@@ -2,7 +2,7 @@
 {% import "ui.html" as ui %}
 {% block content %}
 <section class="hero">
-  <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><span aria-current="page">{{ tr.t("profile.title") }} · {{ user.username }}</span></nav>
+  {% let cur = "{} · {}"|format(tr.t("profile.title"), user.username) %}{% call ui::crumbs(tr, "", "", cur) %}{% endcall %}
   <h1 class="display">{{ tr.t("profile.headline") }}</h1>
 </section>
 <section class="block">
@@ -16,12 +16,7 @@
         <input id="display_name" name="display_name" type="text" autocomplete="nickname" value="{{ user.display_name }}" required>
         <label for="phone">{{ tr.t("profile.phone") }}</label>
         <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" value="{% if let Some(p) = user.phone %}{{ p }}{% endif %}">
-        <label for="locale">{{ tr.t("profile.locale") }}</label>
-        <select id="locale" name="locale">
-          {% for l in locales %}
-          <option value="{{ l }}"{% if *l == user.locale.as_str() %} selected{% endif %}>{{ tr.t(format!("lang.{}", l).as_str()) }}</option>
-          {% endfor %}
-        </select>
+        {% call ui::locale_select(tr, tr.t("profile.locale"), locales, user.locale.as_str()) %}{% endcall %}
         {% call ui::pronoun_select(tr, user.pronouns.as_deref().unwrap_or_default()) %}{% endcall %}
         <button type="submit" class="primary">❯ {{ tr.t("profile.save") }}</button>
       </form>
@@ -34,10 +29,7 @@
         <input type="text" name="username" autocomplete="username" value="{{ user.username }}" hidden>
         <label for="current">{{ tr.t("profile.current_password") }}</label>
         <input id="current" name="current" type="password" autocomplete="current-password" required>
-        <label for="new">{{ tr.t("profile.new_password") }}</label>
-        <input id="new" name="new" type="password" autocomplete="new-password" minlength="8" required>
-        <label for="confirm">{{ tr.t("ui.repeat_password") }}</label>
-        <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" required>
+        {% call ui::new_password(tr, "new", tr.t("profile.new_password")) %}{% endcall %}
         <button type="submit" class="primary">❯ {{ tr.t("profile.change_password") }}</button>
       </form>
     </section>

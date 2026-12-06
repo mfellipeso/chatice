@@ -116,13 +116,6 @@ pub fn router(state: WebState) -> Router {
             ),
         )
         .route(
-            "/static/theme.js",
-            asset(
-                "text/javascript; charset=utf-8",
-                include_str!("../../static/theme.js"),
-            ),
-        )
-        .route(
             "/static/app.js",
             asset(
                 "text/javascript; charset=utf-8",

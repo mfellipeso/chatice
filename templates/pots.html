@@ -4,7 +4,7 @@
 {% block content %}
 <section class="hero split">
   <div>
-    <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><span aria-current="page">{{ tr.t("pots.title") }}</span></nav>
+    {% call ui::crumbs(tr, "", "", tr.t("pots.title")) %}{% endcall %}
     <h1 class="display">{{ tr.t("pots.title") }}</h1>
     <p class="lead">{{ tr.t("pots.lead") }}</p>
   </div>
@@ -22,17 +22,17 @@
       <h2 class="pane-title">{% call ui::icon("pot") %}{% endcall %} {% call ui::cell("name", tr.t("pots.name"), tr.t("pots.name"), "", p.name, "") %}{% endcall %}</h2>
       <p class="pot-balance">{{ tr.money(p.balance) }}</p>
       {% if let Some(t) = p.target %}
-      <span class="meter" title="{{ tr.percent(p.progress()) }}"><span style="width: {{ "{:.1}"|format(p.progress() * 100.0) }}%"></span></span>
+      <span class="meter save" title="{{ tr.percent(p.progress()) }}"><span style="width: {{ "{:.1}"|format(p.progress() * 100.0) }}%"></span></span>
       <p class="pot-line dim"><span>{{ tr.percent(p.progress()) }}</span><span>{{ tr.t("pots.missing") }} {{ tr.money((t - p.balance).max(0.0)) }}</span></p>
       {% endif %}
-      <p class="pot-line dim"><span>{{ tr.t("pots.goal") }}: {% if let Some(t) = p.target %}{% call ui::cell("target", tr.t("pots.goal"), "—", tr.decimal(t), tr.money(t), "money") %}{% endcall %}{% else %}{% call ui::cell("target", tr.t("pots.goal"), "—", "", "", "money") %}{% endcall %}{% endif %}</span><span>{{ tr.t("pots.until") }}: {% call ui::cell("target_date", tr.t("pots.until"), "—", "", tr.date(p.target_date.as_deref().unwrap_or("")), "") %}{% endcall %}</span></p>
+      <p class="pot-line dim"><span>{{ tr.t("pots.goal") }}: {% call ui::money(tr, "target", tr.t("pots.goal"), p.target) %}{% endcall %}</span><span>{{ tr.t("pots.until") }}: {% call ui::cell("target_date", tr.t("pots.until"), "—", "", tr.date(p.target_date.as_deref().unwrap_or("")), "") %}{% endcall %}</span></p>
       <div class="pot-actions">
         <form action="/pots/{{ p.id }}/move" data-method="POST">
           <input name="amount" inputmode="decimal" placeholder="{{ tr.money(0.0) }}" aria-label="{{ tr.t("pots.amount") }}" required>
           <button class="primary">{% call ui::icon("plus") %}{% endcall %}{{ tr.t("pots.put") }}</button>
           <button name="out" value="true">{{ tr.t("pots.take") }}</button>
         </form>
-        {% let del = "{}: {}"|format(tr.t("ui.delete"), p.name) %}{% call ui::delete(url, del, tr.t("pots.confirm_delete"), "") %}{% endcall %}
+        {% call ui::row_delete(tr, url, p.name, tr.t("pots.confirm_delete")) %}{% endcall %}
       </div>
     </section>
     {% endfor %}

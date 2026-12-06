@@ -46,6 +46,16 @@ impl Tr {
             .trim()
             .to_string()
     }
+    /// An optional value as text, "" for None.
+    pub fn opt<T: std::fmt::Display>(&self, value: &Option<T>) -> String {
+        value.as_ref().map(T::to_string).unwrap_or_default()
+    }
+    pub fn opt_money(&self, value: &Option<f64>) -> String {
+        value.map(|v| self.money(v)).unwrap_or_default()
+    }
+    pub fn opt_decimal(&self, value: &Option<f64>) -> String {
+        value.map(|v| self.decimal(v)).unwrap_or_default()
+    }
     pub fn date(&self, iso: &str) -> String {
         i18n::date(&self.locale, iso)
     }
@@ -388,10 +398,7 @@ pub struct HomePage {
 impl HomePage {
     /// Short month label for the chart: "dez".
     pub fn short(&self, month: &str) -> String {
-        let name = self
-            .tr
-            .t(&format!("month.{}", month.get(5..).unwrap_or("")));
-        name.chars().take(3).collect()
+        self.tr.month(month).chars().take(3).collect()
     }
 }
 

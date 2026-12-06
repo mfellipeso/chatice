@@ -47,15 +47,9 @@
         <input id="display_name" name="display_name" type="text" autocomplete="off" value="{{ typed.display_name }}" required>
         <label for="phone">{{ tr.t("admin.phone") }}</label>
         <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="5511987654321" value="{{ typed.phone }}">
-        <label for="locale">{{ tr.t("admin.locale") }}</label>
-        <select id="locale" name="locale">
-          {% for l in locales %}<option value="{{ l }}"{% if *l == typed.locale.as_str() || (typed.locale.is_empty() && *l == "pt-BR") %} selected{% endif %}>{{ tr.t(format!("lang.{}", l).as_str()) }}</option>{% endfor %}
-        </select>
+        {% call ui::locale_select(tr, tr.t("admin.locale"), locales, typed.locale.as_str()) %}{% endcall %}
         {% call ui::pronoun_select(tr, typed.pronouns.as_str()) %}{% endcall %}
-        <label for="password">{{ tr.t("admin.initial_password") }}</label>
-        <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
-        <label for="confirm">{{ tr.t("ui.repeat_password") }}</label>
-        <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" required>
+        {% call ui::new_password(tr, "password", tr.t("admin.initial_password")) %}{% endcall %}
         <button type="submit" class="primary">❯ {{ tr.t("admin.create") }}</button>
       </form>
     </section>

@@ -585,7 +585,6 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .strip .dot { position: absolute; top: calc(1.4rem - 6px); width: 12px; height: 12px; margin-left: -6px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--ink); background: var(--raised); }
 .strip .dot.paid, .strip .dot.received { border-color: var(--accent); background: var(--accent); }
 .strip .dot.late { border-color: var(--bad); background: var(--bad); }
-.agenda { width: 100%; border-collapse: collapse; font-size: 15px; }
 .agenda tr { border-top: 1px solid var(--line); }
 .agenda td, .agenda th { padding: 0.55rem 0.4rem; font-weight: 400; text-align: left; }
 .agenda .day { width: 2.5rem; color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -631,7 +630,6 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .hint { margin: 1rem 0 0; font-size: 12px; }
 .pot-card .pane-title { display: flex; align-items: center; gap: 0.4rem; }
 .pot-balance { margin: 0.25rem 0 0.75rem; font: 500 2.4rem/1 var(--serif); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.pot-card .meter > span { background: var(--c-save); }
 .pot-line { margin: 0.5rem 0 0; display: flex; justify-content: space-between; gap: 1rem; font-size: 12px; }
 .pot-actions { display: flex; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
 .pot-actions form[data-method="POST"], .pot-new { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }

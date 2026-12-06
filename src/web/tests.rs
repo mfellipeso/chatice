@@ -1127,7 +1127,7 @@ async fn every_page_has_language_and_theme_controls() {
         "the active language is marked"
     );
     assert!(page.body.contains("theme-toggle"));
-    let js = get(&c.app, "/static/theme.js", None).await;
+    let js = get(&c.app, "/static/app.js", None).await;
     assert_eq!(js.status, StatusCode::OK);
     assert!(
         js.headers
