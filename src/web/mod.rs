@@ -133,6 +133,38 @@ pub fn router(state: WebState) -> Router {
             "/static/logo.svg",
             asset("image/svg+xml", include_str!("../../static/logo.svg")),
         )
+        // Home-screen install: manifest and icons.
+        .route(
+            "/static/manifest.webmanifest",
+            asset(
+                "application/manifest+json",
+                include_str!("../../static/manifest.webmanifest"),
+            ),
+        )
+        .route(
+            "/static/favicon.svg",
+            asset("image/svg+xml", include_str!("../../static/favicon.svg")),
+        )
+        .route(
+            "/static/icon-32.png",
+            png(include_bytes!("../../static/icon-32.png")),
+        )
+        .route(
+            "/static/icon-192.png",
+            png(include_bytes!("../../static/icon-192.png")),
+        )
+        .route(
+            "/static/icon-512.png",
+            png(include_bytes!("../../static/icon-512.png")),
+        )
+        .route(
+            "/static/icon-maskable-512.png",
+            png(include_bytes!("../../static/icon-maskable-512.png")),
+        )
+        .route(
+            "/static/apple-touch-icon.png",
+            png(include_bytes!("../../static/apple-touch-icon.png")),
+        )
         .route(
             "/.well-known/oauth-protected-resource",
             get(oauth::protected_resource),
@@ -158,4 +190,9 @@ pub fn router(state: WebState) -> Router {
 /// A static file compiled into the binary.
 fn asset(kind: &'static str, body: &'static str) -> MethodRouter<WebState> {
     get(move || async move { ([(header::CONTENT_TYPE, kind)], body) })
+}
+
+/// A PNG compiled into the binary.
+fn png(body: &'static [u8]) -> MethodRouter<WebState> {
+    get(move || async move { ([(header::CONTENT_TYPE, "image/png")], body) })
 }

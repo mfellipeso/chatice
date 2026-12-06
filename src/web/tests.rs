@@ -727,15 +727,80 @@ async fn logo_is_served_and_used_as_favicon() {
         "the favicon follows the system theme"
     );
     let page = get(&c.app, "/login", None).await;
-    assert!(
-        page.body
-            .contains(r#"<link rel="icon" href="/static/logo.svg" type="image/svg+xml">"#)
-    );
     assert!(page.body.contains(r#"class="logo""#));
     assert!(
         page.body.contains("<b>chat</b>ice"),
         "the wordmark highlights chat"
     );
+}
+
+/// GET returning status, content type and raw bytes (icons are not UTF-8).
+async fn get_bytes(app: &Router, uri: &str) -> (StatusCode, String, Vec<u8>) {
+    let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let kind = res.headers()[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let status = res.status();
+    let body = to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap()
+        .to_vec();
+    (status, kind, body)
+}
+
+#[tokio::test]
+async fn site_is_installable_on_phones() {
+    let c = ctx();
+    let res = get(&c.app, "/static/manifest.webmanifest", None).await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(
+        res.headers.get(header::CONTENT_TYPE).unwrap(),
+        "application/manifest+json"
+    );
+    let m: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+    assert_eq!(m["name"], "chatice");
+    assert_eq!(m["short_name"], "chatice");
+    assert_eq!(m["start_url"], "/");
+    assert_eq!(m["display"], "standalone");
+    let icons = m["icons"].as_array().unwrap();
+    assert!(
+        icons
+            .iter()
+            .any(|i| i["sizes"] == "512x512" && i["purpose"] == "maskable")
+    );
+    let mut pngs: Vec<String> = icons
+        .iter()
+        .map(|i| i["src"].as_str().unwrap().to_string())
+        .collect();
+    pngs.extend([
+        "/static/apple-touch-icon.png".into(),
+        "/static/icon-32.png".into(),
+    ]);
+    for src in pngs {
+        let (status, kind, body) = get_bytes(&c.app, &src).await;
+        assert_eq!(status, StatusCode::OK, "{src}");
+        assert_eq!(kind, "image/png", "{src}");
+        assert!(body.starts_with(b"\x89PNG"), "{src}");
+    }
+    let (status, kind, body) = get_bytes(&c.app, "/static/favicon.svg").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(kind, "image/svg+xml");
+    assert!(String::from_utf8(body).unwrap().contains("<circle"));
+
+    let page = get(&c.app, "/login", None).await;
+    for tag in [
+        r#"<link rel="manifest" href="/static/manifest.webmanifest">"#,
+        r#"<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">"#,
+        r#"<link rel="icon" href="/static/icon-32.png" sizes="32x32" type="image/png">"#,
+        r#"<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">"#,
+        r##"<meta name="theme-color" content="#2f6b4f">"##,
+        r#"<meta name="apple-mobile-web-app-capable" content="yes">"#,
+        r#"<meta name="apple-mobile-web-app-title" content="chatice">"#,
+    ] {
+        assert!(page.body.contains(tag), "missing {tag}");
+    }
 }
 
 #[tokio::test]
