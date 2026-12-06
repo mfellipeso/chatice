@@ -2,6 +2,7 @@
 
 use super::WebState;
 use super::session;
+use super::views::Nav;
 use super::views::{
     Balance, BalancePage, Card, CardPage, CardsPage, Chip, FixedBill, FixedPage, HomePage,
     LoginPage, Overview, Pot, PotsPage, ProfilePage, Report, ShoppingList, ShoppingListPage,
@@ -20,8 +21,8 @@ use tracing::{info, warn};
 
 pub const MIN_PASSWORD: usize = 8;
 
-/// A page, or the redirect / error reply that replaced it.
-type Page = Result<Response, Response>;
+/// A page or JSON reply, or the redirect / error reply that replaced it.
+pub(super) type Page<T = Response> = Result<T, Response>;
 
 /// Locale for signed-out pages: `lang` cookie, then Accept-Language, then the app default.
 pub fn guest_locale(state: &WebState, headers: &HeaderMap) -> String {
@@ -53,19 +54,34 @@ pub struct Next {
     next: Option<String>,
 }
 
+/// The sign-in form (user or admin); `error` is a locale key, `username` what was typed.
+pub(super) fn sign_in(
+    state: &WebState,
+    headers: &HeaderMap,
+    status: StatusCode,
+    nav: Nav,
+    error: Option<&str>,
+    next: Option<String>,
+    username: &str,
+) -> Response {
+    let tr = Tr::new(&guest_locale(state, headers));
+    let error = error.map(|k| tr.t(k));
+    let page = LoginPage {
+        tr,
+        nav,
+        error,
+        next: local_path(next).unwrap_or_default(),
+        username: username.trim().to_string(),
+    };
+    render(status, page)
+}
+
 pub async fn login_page(
     State(state): State<WebState>,
     headers: HeaderMap,
     Query(q): Query<Next>,
 ) -> Response {
-    let page = LoginPage {
-        tr: Tr::new(&guest_locale(&state, &headers)),
-        nav: "",
-        error: None,
-        next: local_path(q.next).unwrap_or_default(),
-        username: String::new(),
-    };
-    render(StatusCode::OK, page)
+    sign_in(&state, &headers, StatusCode::OK, "", None, q.next, "")
 }
 
 #[derive(Deserialize)]
@@ -79,12 +95,11 @@ pub async fn login(
     State(state): State<WebState>,
     headers: HeaderMap,
     Form(f): Form<LoginForm>,
-) -> Response {
-    let found = state.db.lock().ok().and_then(|c| {
-        users::credentials(&c, &f.username.trim().to_lowercase())
-            .ok()
-            .flatten()
-    });
+) -> Page {
+    let found = state
+        .with_db(|c| users::credentials(c, &f.username.trim().to_lowercase()))
+        .ok()
+        .flatten();
     let user = match found {
         Some((user, hash)) => auth::verify_password(&f.password, &hash).then_some(user),
         None => {
@@ -94,33 +109,20 @@ pub async fn login(
     };
     let Some(user) = user else {
         warn!(username = %f.username, "login failed");
-        let tr = Tr::new(&guest_locale(&state, &headers));
-        let error = Some(tr.t("login.error"));
-        return render(
+        return Ok(sign_in(
+            &state,
+            &headers,
             StatusCode::UNAUTHORIZED,
-            LoginPage {
-                tr,
-                nav: "",
-                error,
-                next: local_path(f.next).unwrap_or_default(),
-                username: f.username.trim().to_string(),
-            },
-        );
+            "",
+            Some("login.error"),
+            f.next,
+            &f.username,
+        ));
     };
-    let token = match state.db.lock() {
-        Ok(c) => sessions::create(&c, Subject::User(user.id), session::USER_TTL_HOURS),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    };
-    match token {
-        Ok(token) => {
-            info!(user = %user.username, "login");
-            see_other(
-                &local_path(f.next).unwrap_or("/".into()),
-                Some(session::set_cookie(&state, &token, session::USER_TTL_HOURS)),
-            )
-        }
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    let to = local_path(f.next).unwrap_or("/".into());
+    let res = session::start(&state, Subject::User(user.id), session::USER_TTL_HOURS, &to)?;
+    info!(user = %user.username, "login");
+    Ok(res)
 }
 
 pub async fn logout(State(state): State<WebState>, headers: HeaderMap) -> Response {
@@ -129,11 +131,8 @@ pub async fn logout(State(state): State<WebState>, headers: HeaderMap) -> Respon
 
 /// Deletes the current session (user or admin) and clears its cookie.
 pub(super) fn end_session(state: &WebState, headers: &HeaderMap, to: &str) -> Response {
-    if let (Some(token), Ok(c)) = (
-        session::cookie(headers, session::cookie_name(state)),
-        state.db.lock(),
-    ) {
-        let _ = sessions::delete(&c, &token);
+    if let Some(token) = session::cookie(headers, session::cookie_name(state)) {
+        let _ = state.with_db(|c| sessions::delete(c, &token));
     }
     see_other(to, Some(session::clear_cookie(state)))
 }
@@ -163,16 +162,13 @@ pub async fn set_lang(
     if !i18n::LOCALES.contains(&code.as_str()) {
         return see_other(&back, None);
     }
-    if let (Ok((_, user)), Ok(c)) = (session::user(&state, &headers), state.db.lock()) {
-        match users::update_profile(
-            &c,
-            user.id,
-            &user.display_name,
-            user.phone.as_deref(),
-            &code,
-        ) {
+    if let Ok((_, user)) = session::user(&state, &headers) {
+        let saved = state.with_db(|c| {
+            users::update_profile(c, user.id, &user.display_name, user.phone.as_deref(), &code)
+        });
+        match saved {
             Ok(_) => info!(user = %user.username, locale = %code, "language changed"),
-            Err(e) => warn!(user = %user.username, error = %e, "language change failed"),
+            Err(_) => warn!(user = %user.username, "language change failed"),
         }
     }
     see_other(
@@ -186,6 +182,13 @@ pub async fn set_lang(
 pub(super) fn call(state: &WebState, name: &str, args: Value) -> Result<Value, Response> {
     tools::call(&state.db, name, args)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// The row `id` of a list tool, or 404.
+fn one<T: serde::de::DeserializeOwned>(state: &WebState, tool: &str, id: i64) -> Page<T> {
+    rows(&call(state, tool, json!({"id": id}))?)
+        .pop()
+        .ok_or_else(|| StatusCode::NOT_FOUND.into_response())
 }
 
 /// The rows of a list reply; a row that does not fit the view is skipped and logged, so one
@@ -373,9 +376,7 @@ pub async fn shopping_list(
     Query(f): Query<Filter>,
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    let list = rows::<ShoppingList>(&call(&state, "shopping_lists_list", json!({"id": id}))?)
-        .pop()
-        .ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
+    let list: ShoppingList = one(&state, "shopping_lists_list", id)?;
     let (status, q) = clean(&f, &ITEM_FILTERS);
     let args = json!({
         "list_id": id,
@@ -404,7 +405,7 @@ pub async fn cards(
     Query(s): Query<Filter>,
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    let q = s.q.trim().to_string();
+    let (_, q) = clean(&s, &[]);
     let v = call(
         &state,
         "cards_list",
@@ -428,10 +429,8 @@ pub async fn card(
     Query(s): Query<Filter>,
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    let card = rows::<Card>(&call(&state, "cards_list", json!({"id": id}))?)
-        .pop()
-        .ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
-    let q = s.q.trim().to_string();
+    let card: Card = one(&state, "cards_list", id)?;
+    let (_, q) = clean(&s, &[]);
     // ponytail: newest 100 charges; paginate with the statement view.
     let month = pick_month(&s.month);
     let args = json!({"card_id": id, "per_page": 100, "search": non_empty(&q), "month": non_empty(&month)});
@@ -456,11 +455,7 @@ pub async fn balance(
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
     let month = month_or_now(&state, &s.month)?;
-    let b = call(
-        &state,
-        "balance",
-        json!({"month": non_empty(&pick_month(&s.month))}),
-    )?;
+    let b = call(&state, "balance", json!({"month": &month}))?;
     let incomes = call(
         &state,
         "income_sources_list",
@@ -491,8 +486,8 @@ pub async fn balance(
 
 /// Display names of every user, the names `person` fields hold.
 fn household(state: &WebState) -> Vec<String> {
-    let c = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    crate::store::users::list(&c)
+    state
+        .with_db(users::list)
         .map(|us| us.into_iter().map(|u| u.display_name).collect())
         .unwrap_or_default()
 }
@@ -523,20 +518,12 @@ pub async fn transactions(
     let (_, user) = session::user(&state, &headers)?;
     let today = today(&state)?;
     let month = month_or_now(&state, &f.month)?;
-    let kind = TYPE_FILTERS
-        .iter()
-        .find(|t| !t.0.is_empty() && t.0 == f.status)
-        .map_or("", |t| t.0);
+    let (kind, q) = clean(&f, &TYPE_FILTERS);
     // ponytail: first 100 entries of the month; paginate when a month gets that busy.
     // Paid bills sink to the bottom, as on every checklist.
-    let mut q = json!({"per_page": 100, "month": &month, "sort": "done,-date"});
-    if !kind.is_empty() {
-        q["type"] = json!(kind);
-    }
-    if !f.q.is_empty() {
-        q["search"] = json!(f.q);
-    }
-    let rows: Vec<Txn> = rows(&call(&state, "transactions_list", q)?);
+    let args = json!({"per_page": 100, "month": &month, "sort": "done,-date",
+        "type": non_empty(&kind), "search": non_empty(&q)});
+    let rows: Vec<Txn> = rows(&call(&state, "transactions_list", args)?);
     let sum = |incoming: bool| {
         // Piggy bank moves stay in the household, so they are neither in nor out.
         rows.iter()
@@ -551,11 +538,11 @@ pub async fn transactions(
             nav: "user",
             money_in: sum(true),
             money_out: sum(false),
-            chips: chips("status", &TYPE_FILTERS, kind, &f.q, &month),
+            chips: chips("status", &TYPE_FILTERS, &kind, &q, &month),
             rows,
             today,
-            filter: kind.to_string(),
-            q: f.q,
+            filter: kind,
+            q,
             month,
         },
     ))
@@ -597,13 +584,7 @@ pub async fn fixed_bills(
         fixed
             .iter()
             .filter(|f| f.paid == paid)
-            .map(|f| {
-                if paid {
-                    f.paid_amount.unwrap_or(f.amount)
-                } else {
-                    f.amount
-                }
-            })
+            .map(|f| f.paid_amount.filter(|_| paid).unwrap_or(f.amount))
             .sum()
     };
     Ok(render(
@@ -688,11 +669,12 @@ pub async fn save_profile(
     Form(f): Form<ProfileForm>,
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    let saved = match state.db.lock() {
-        Ok(c) => users::update_profile(&c, user.id, &f.display_name, Some(&f.phone), &f.locale)
-            .and_then(|u| users::set_pronouns(&c, u.id, &f.pronouns).map(|_| u)),
-        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-    };
+    let saved = state.with_db(|c| {
+        Ok::<_, ()>(
+            users::update_profile(c, user.id, &f.display_name, Some(&f.phone), &f.locale)
+                .and_then(|u| users::set_pronouns(c, u.id, &f.pronouns).map(|_| u)),
+        )
+    })?;
     Ok(match saved {
         Ok(u) => {
             info!(user = %u.username, "profile updated");
@@ -700,16 +682,25 @@ pub async fn save_profile(
         }
         Err(e) => {
             warn!(user = %user.username, error = %e, "profile update failed");
-            let key = if e.contains("name is required") {
-                "profile.name_required"
-            } else if e.starts_with("invalid phone") {
-                "admin.bad_phone"
-            } else {
-                "profile.error"
-            };
+            let key = user_error_key(&e, "profile.error");
             render(StatusCode::BAD_REQUEST, profile_page(user, None, Some(key)))
         }
     })
+}
+
+/// Locale key for a users store error; `fallback` for any other.
+pub(super) fn user_error_key(e: &str, fallback: &'static str) -> &'static str {
+    if e.contains("users.username") {
+        "admin.username_taken"
+    } else if e.contains("phone_key") || e.contains("users.phone") {
+        "admin.phone_taken"
+    } else if e.starts_with("invalid phone") {
+        "admin.bad_phone"
+    } else if e.contains("name is required") {
+        "profile.name_required"
+    } else {
+        fallback
+    }
 }
 
 #[derive(Deserialize)]
@@ -733,10 +724,9 @@ pub async fn change_password(
         ));
     }
     let current_ok = state
-        .db
-        .lock()
+        .with_db(|c| users::credentials(c, &user.username))
         .ok()
-        .and_then(|c| users::credentials(&c, &user.username).ok().flatten())
+        .flatten()
         .is_some_and(|(_, hash)| auth::verify_password(&f.current, &hash));
     let problem = if !current_ok {
         Some((StatusCode::UNAUTHORIZED, "profile.password_wrong"))
@@ -750,14 +740,10 @@ pub async fn change_password(
         return Ok(render(status, profile_page(user, None, Some(key))));
     }
     let hash = auth::hash_password(&f.new);
-    match state.db.lock().map(|c| {
-        users::set_password(&c, user.id, &hash)
-            .and_then(|_| sessions::delete_others(&c, user.id, &token))
-    }) {
-        Ok(Ok(())) => {
-            info!(user = %user.username, "password changed");
-            Ok(see_other("/profile?saved=password", None))
-        }
-        _ => Err(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-    }
+    state.with_db(|c| {
+        users::set_password(c, user.id, &hash)?;
+        sessions::delete_others(c, user.id, &token)
+    })?;
+    info!(user = %user.username, "password changed");
+    Ok(see_other("/profile?saved=password", None))
 }

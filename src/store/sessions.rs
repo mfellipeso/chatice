@@ -1,6 +1,7 @@
 //! Server-side sessions (BFF pattern): the browser only holds an opaque token; the
 //! database stores its SHA-256, so a leaked database does not leak live sessions.
 
+use super::users::{self, User};
 use crate::auth;
 use rusqlite::{Connection, OptionalExtension};
 
@@ -10,7 +11,7 @@ pub enum Subject {
     User(i64),
 }
 
-/// Creates a session and returns the token to put in the cookie.
+/// Creates a session and returns the token to put in the cookie; expired sessions are purged.
 pub fn create(c: &Connection, subject: Subject, ttl_hours: i64) -> rusqlite::Result<String> {
     let token = auth::random_token();
     let user_id = match subject {
@@ -21,27 +22,34 @@ pub fn create(c: &Connection, subject: Subject, ttl_hours: i64) -> rusqlite::Res
         "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, datetime('now', ?3))",
         (auth::sha256_hex(&token), user_id, format!("{ttl_hours:+} hours")),
     )?;
+    c.execute(
+        "DELETE FROM sessions WHERE expires_at <= datetime('now')",
+        [],
+    )?;
     Ok(token)
 }
 
-/// The live session's subject; expired sessions are removed.
+/// The live session's subject.
 pub fn lookup(c: &Connection, token: &str) -> rusqlite::Result<Option<Subject>> {
-    let hash = auth::sha256_hex(token);
-    let row: Option<(Option<i64>, bool)> = c
-        .query_row(
-            "SELECT user_id, expires_at > datetime('now') FROM sessions WHERE token_hash = ?1",
-            [&hash],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?;
-    match row {
-        Some((user_id, true)) => Ok(Some(user_id.map_or(Subject::Admin, Subject::User))),
-        Some((_, false)) => {
-            c.execute("DELETE FROM sessions WHERE token_hash = ?1", [&hash])?;
-            Ok(None)
-        }
-        None => Ok(None),
-    }
+    c.query_row(
+        "SELECT user_id FROM sessions WHERE token_hash = ?1 AND expires_at > datetime('now')",
+        [auth::sha256_hex(token)],
+        |r| {
+            Ok(r.get::<_, Option<i64>>(0)?
+                .map_or(Subject::Admin, Subject::User))
+        },
+    )
+    .optional()
+}
+
+/// The user of a live user session.
+pub fn user(c: &Connection, token: &str) -> rusqlite::Result<Option<User>> {
+    users::one(
+        c,
+        "JOIN sessions s ON s.user_id = users.id
+         WHERE s.token_hash = ?1 AND s.expires_at > datetime('now')",
+        [auth::sha256_hex(token)],
+    )
 }
 
 pub fn delete(c: &Connection, token: &str) -> rusqlite::Result<()> {

@@ -1,6 +1,7 @@
 //! OAuth 2.1 authorization server storage: dynamically registered public clients,
 //! single-use authorization codes and bearer tokens. Codes and tokens are stored as SHA-256.
 
+use super::users::{self, User};
 use crate::auth::{random_token, sha256_hex};
 use rusqlite::{Connection, OptionalExtension};
 
@@ -121,19 +122,14 @@ pub fn issue_tokens(c: &Connection, client_id: &str, user_id: i64) -> rusqlite::
     Ok(t)
 }
 
-fn live_token(c: &Connection, token: &str, kind: &str) -> rusqlite::Result<Option<(String, i64)>> {
-    c.query_row(
-        "SELECT client_id, user_id FROM oauth_tokens
-         WHERE token_hash = ?1 AND kind = ?2 AND expires_at > datetime('now')",
-        (sha256_hex(token), kind),
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
-    .optional()
-}
-
 /// The user an access token acts for.
-pub fn access_user(c: &Connection, token: &str) -> rusqlite::Result<Option<i64>> {
-    Ok(live_token(c, token, "access")?.map(|(_, user)| user))
+pub fn access_user(c: &Connection, token: &str) -> rusqlite::Result<Option<User>> {
+    users::one(
+        c,
+        "JOIN oauth_tokens t ON t.user_id = users.id
+         WHERE t.token_hash = ?1 AND t.kind = 'access' AND t.expires_at > datetime('now')",
+        [sha256_hex(token)],
+    )
 }
 
 /// Exchanges a refresh token for new tokens; the old refresh token is revoked.
@@ -142,7 +138,15 @@ pub fn refresh(
     refresh_token: &str,
     client_id: &str,
 ) -> rusqlite::Result<Option<Tokens>> {
-    match live_token(c, refresh_token, "refresh")? {
+    let live: Option<(String, i64)> = c
+        .query_row(
+            "SELECT client_id, user_id FROM oauth_tokens
+             WHERE token_hash = ?1 AND kind = 'refresh' AND expires_at > datetime('now')",
+            [sha256_hex(refresh_token)],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match live {
         Some((client, user)) if client == client_id => {
             c.execute(
                 "DELETE FROM oauth_tokens WHERE token_hash = ?1",
@@ -213,7 +217,10 @@ mod tests {
         let (c, user) = setup();
         let id = register_client(&c, "GPT", &["https://a.example/cb".into()]).unwrap();
         let t = issue_tokens(&c, &id, user).unwrap();
-        assert_eq!(access_user(&c, &t.access).unwrap(), Some(user));
+        assert_eq!(
+            access_user(&c, &t.access).unwrap().map(|u| u.id),
+            Some(user)
+        );
         assert_eq!(
             access_user(&c, &t.refresh).unwrap(),
             None,
@@ -221,7 +228,10 @@ mod tests {
         );
         assert!(refresh(&c, &t.refresh, "other-client").unwrap().is_none());
         let t2 = refresh(&c, &t.refresh, &id).unwrap().unwrap();
-        assert_eq!(access_user(&c, &t2.access).unwrap(), Some(user));
+        assert_eq!(
+            access_user(&c, &t2.access).unwrap().map(|u| u.id),
+            Some(user)
+        );
         assert!(
             refresh(&c, &t.refresh, &id).unwrap().is_none(),
             "old refresh token is revoked"

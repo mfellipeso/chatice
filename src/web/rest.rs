@@ -1,21 +1,23 @@
 //! JSON writes from the web UI over the session cookie (called by static/app.js). Each table
 //! gets POST {base}, PATCH {base}/{id}, DELETE {base}/{id}; child tables (card charges,
-//! shopping items) live under their parent's path, which also fills their parent key.
+//! shopping items) live under their parent's path, which also fills their parent key, and
+//! name their row `{item}`. Field checks are the tools' own, as on /api and MCP.
 //! Replies: 201 {data} + Location, 200 {data}, 204; errors are {errors: [..]}: 400 malformed,
 //! 401 signed out, 404 unknown id, 422 invalid.
 
 use super::WebState;
+use super::pages::Page;
 use super::session;
 use crate::api::{errors, json_body, reply};
 use crate::store::users::User;
 use crate::tools;
+use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use axum::routing::{MethodRouter, patch, post};
 use serde_json::{Map, Value, json};
-
-type Reply = Result<Response, Response>;
 
 pub(super) fn signed_in(state: &WebState, headers: &HeaderMap) -> Result<User, Response> {
     session::user(state, headers)
@@ -29,17 +31,11 @@ const INTS: [&str; 4] = ["closing_day", "due_day", "installments", "pay_day"];
 /// Fields holding a day: "2026-12-06" or the Brazilian "06/12/2026", stored as the former.
 const DATES: [&str; 3] = ["date", "due_date", "target_date"];
 
-/// Keeps only the allowed fields; blank strings become null, amounts accept "12,90".
-pub(super) fn fields(body: &Bytes, allowed: &[&str]) -> Result<Map<String, Value>, Response> {
+/// Form fields as typed: blank strings become null, amounts accept "12,90".
+pub(super) fn fields(body: &Bytes) -> Result<Map<String, Value>, Response> {
     let raw: Map<String, Value> = json_body(body)?;
     let mut out = Map::new();
     for (k, v) in raw {
-        if !allowed.contains(&k.as_str()) {
-            return Err(errors(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                format!("unknown field: {k}"),
-            ));
-        }
         let v = match v {
             Value::String(s) if s.trim().is_empty() => Value::Null,
             Value::String(s) if MONEY.contains(&k.as_str()) => decimal(&s)
@@ -118,204 +114,86 @@ fn flag(f: &Map<String, Value>, key: &str) -> bool {
     f.get(key).is_some_and(|v| v == true || v == "true")
 }
 
-/// (tool prefix, writable fields, page a create points to: `{id}` is the new row,
-/// `{parent}` the parent row).
-type Table = (&'static str, &'static [&'static str], &'static str);
+/// (base path, tool prefix, parent key the path's `{id}` fills; "" for top-level tables).
+type Table = (&'static str, &'static str, &'static str);
 
-/// create / update / delete on `{resource}_{op}`; `id` is None for create, `parent` is the
-/// (key, id) a child row gets from the path.
+const TABLES: [Table; 10] = [
+    ("/shopping", "shopping_lists", ""),
+    ("/shopping/{id}/items", "shopping_items", "list_id"),
+    ("/cards", "cards", ""),
+    ("/cards/{id}/charges", "card_charges", "card_id"),
+    ("/balance/incomes", "income_sources", ""),
+    ("/balance/deposits", "deposits", ""),
+    ("/transactions", "transactions", ""),
+    ("/pots", "pots", ""),
+    ("/fixed", "fixed_bills", ""),
+    ("/wishes", "wishes", ""),
+];
+
+/// Every write route: the tables' create / update / delete, pot moves and month payments.
+pub(super) fn routes() -> Router<WebState> {
+    let router = Router::new()
+        .route("/pots/{id}/move", post(move_pot))
+        .route("/cards/{id}/bills/{month}", pay("cards_pay"))
+        .route(
+            "/balance/incomes/{id}/months/{month}",
+            pay("incomes_receive"),
+        )
+        .route("/fixed/{id}/months/{month}", pay("fixed_bills_pay"));
+    TABLES.into_iter().fold(router, |r, table| {
+        let (base, _, parent) = table;
+        let row = if parent.is_empty() { "id" } else { "item" };
+        let op = |op: &'static str| {
+            move |State(s): State<WebState>,
+                  h: HeaderMap,
+                  Path(ids): Path<Vec<i64>>,
+                  body: Bytes| async move { write(&s, &h, table, op, &ids, &body) }
+        };
+        r.route(base, post(op("create"))).route(
+            &format!("{base}/{{{row}}}"),
+            patch(op("update")).delete(op("delete")),
+        )
+    })
+}
+
+/// `{resource}_{op}`; `ids` are the path's numbers: the parent first, the row last.
 fn write(
     state: &WebState,
     headers: &HeaderMap,
-    (resource, allowed, page): Table,
+    (base, resource, parent): Table,
     op: &str,
-    parent: Option<(&str, i64)>,
-    id: Option<i64>,
+    ids: &[i64],
     body: &Bytes,
-) -> Reply {
+) -> Page {
     signed_in(state, headers)?;
-    let input = match id {
-        Some(id) if op == "delete" => json!({"id": id}),
-        Some(id) => {
-            let mut set = fields(body, allowed)?;
+    let input = match op {
+        "create" => {
+            let mut f = fields(body)?;
+            if !parent.is_empty() {
+                f.insert(parent.into(), json!(ids[0]));
+            }
+            Value::Object(f)
+        }
+        "delete" => json!({"id": ids.last()}),
+        _ => {
+            let mut set = fields(body)?;
             // A shopping list always has a day: blanking it keeps the old one.
             if resource == "shopping_lists" && set.get("date").is_some_and(Value::is_null) {
                 set.remove("date");
             }
-            json!({"id": id, "set": set})
-        }
-        None => {
-            let mut f = fields(body, allowed)?;
-            if let Some((key, pid)) = parent {
-                f.insert(key.into(), json!(pid));
-            }
-            Value::Object(f)
+            json!({"id": ids.last(), "set": set})
         }
     };
-    let location = page.replace("{parent}", &parent.map_or(0, |p| p.1).to_string());
+    let base = base.replace(
+        "{id}",
+        &ids.first().copied().unwrap_or_default().to_string(),
+    );
     Ok(reply(
         op,
         tools::call(&state.db, &format!("{resource}_{op}"), input),
-        &location,
+        &format!("{base}/{{id}}"),
     ))
 }
-
-/// The three handlers of one table; with a parent key the routes sit under `{parent}/`.
-macro_rules! rest {
-    ($add:ident, $update:ident, $delete:ident, $table:expr) => {
-        pub async fn $add(State(s): State<WebState>, h: HeaderMap, body: Bytes) -> Reply {
-            write(&s, &h, $table, "create", None, None, &body)
-        }
-
-        pub async fn $update(
-            State(s): State<WebState>,
-            h: HeaderMap,
-            Path(id): Path<i64>,
-            body: Bytes,
-        ) -> Reply {
-            write(&s, &h, $table, "update", None, Some(id), &body)
-        }
-
-        pub async fn $delete(
-            State(s): State<WebState>,
-            h: HeaderMap,
-            Path(id): Path<i64>,
-        ) -> Reply {
-            write(&s, &h, $table, "delete", None, Some(id), &Bytes::new())
-        }
-    };
-    ($add:ident, $update:ident, $delete:ident, $table:expr, $parent:literal) => {
-        pub async fn $add(
-            State(s): State<WebState>,
-            h: HeaderMap,
-            Path(pid): Path<i64>,
-            body: Bytes,
-        ) -> Reply {
-            write(&s, &h, $table, "create", Some(($parent, pid)), None, &body)
-        }
-
-        pub async fn $update(
-            State(s): State<WebState>,
-            h: HeaderMap,
-            Path((_, id)): Path<(i64, i64)>,
-            body: Bytes,
-        ) -> Reply {
-            write(&s, &h, $table, "update", None, Some(id), &body)
-        }
-
-        pub async fn $delete(
-            State(s): State<WebState>,
-            h: HeaderMap,
-            Path((_, id)): Path<(i64, i64)>,
-        ) -> Reply {
-            write(&s, &h, $table, "delete", None, Some(id), &Bytes::new())
-        }
-    };
-}
-
-rest!(
-    add_list,
-    update_list,
-    delete_list,
-    (
-        "shopping_lists",
-        &["name", "date", "done"],
-        "/shopping/{id}"
-    )
-);
-rest!(
-    add_item,
-    update_item,
-    delete_item,
-    (
-        "shopping_items",
-        &["item", "qty", "price", "status"],
-        "/shopping/{parent}"
-    ),
-    "list_id"
-);
-rest!(
-    add_card,
-    update_card,
-    delete_card,
-    (
-        "cards",
-        &["name", "last4", "closing_day", "due_day", "credit_limit"],
-        "/cards/{id}"
-    )
-);
-rest!(
-    add_charge,
-    update_charge,
-    delete_charge,
-    (
-        "card_charges",
-        &["description", "amount", "installments", "date"],
-        "/cards/{parent}"
-    ),
-    "card_id"
-);
-rest!(
-    add_income,
-    update_income,
-    delete_income,
-    (
-        "income_sources",
-        &["name", "person", "amount", "pay_day"],
-        "/balance"
-    )
-);
-rest!(
-    add_deposit,
-    update_deposit,
-    delete_deposit,
-    (
-        "deposits",
-        &["description", "person", "amount", "date"],
-        "/balance"
-    )
-);
-rest!(
-    add_transaction,
-    update_transaction,
-    delete_transaction,
-    (
-        "transactions",
-        &[
-            "description",
-            "amount",
-            "date",
-            "due_date",
-            "category",
-            "person",
-            "paid",
-            "type"
-        ],
-        "/transactions"
-    )
-);
-rest!(
-    add_pot,
-    update_pot,
-    delete_pot,
-    ("pots", &["name", "target", "target_date"], "/pots")
-);
-rest!(
-    add_fixed,
-    update_fixed,
-    delete_fixed,
-    (
-        "fixed_bills",
-        &["name", "amount", "due_day", "method"],
-        "/fixed"
-    )
-);
-rest!(
-    add_wish,
-    update_wish,
-    delete_wish,
-    ("wishes", &["item", "link", "price", "bought"], "/wishes")
-);
 
 /// POST /pots/{id}/move {"amount": "300,00", "out": "true"?}: money into (or out of) a pot.
 pub async fn move_pot(
@@ -323,9 +201,9 @@ pub async fn move_pot(
     h: HeaderMap,
     Path(id): Path<i64>,
     body: Bytes,
-) -> Reply {
+) -> Page {
     let user = signed_in(&s, &h)?;
-    let f = fields(&body, &["amount", "out", "description"])?;
+    let f = fields(&body)?;
     let amount = f.get("amount").and_then(Value::as_f64).unwrap_or(0.0);
     let amount = if flag(&f, "out") { -amount } else { amount };
     Ok(
@@ -344,42 +222,21 @@ pub async fn move_pot(
     )
 }
 
-/// PATCH /cards/{id}/bills/{month} {"paid": bool}: marks a card's bill of a month.
-pub async fn pay_card(
-    State(s): State<WebState>,
-    h: HeaderMap,
-    Path((id, month)): Path<(i64, String)>,
-    body: Bytes,
-) -> Reply {
-    pay(&s, &h, "cards_pay", id, month, &body)
-}
-
-/// PATCH /balance/incomes/{id}/months/{month} {"paid": bool}: marks one month of an income received.
-pub async fn receive_income(
-    State(s): State<WebState>,
-    h: HeaderMap,
-    Path((id, month)): Path<(i64, String)>,
-    body: Bytes,
-) -> Reply {
-    pay(&s, &h, "incomes_receive", id, month, &body)
-}
-
-/// PATCH /fixed/{id}/months/{month} {"paid": bool}: marks one month of a fixed bill.
-pub async fn pay_fixed(
-    State(s): State<WebState>,
-    h: HeaderMap,
-    Path((id, month)): Path<(i64, String)>,
-    body: Bytes,
-) -> Reply {
-    pay(&s, &h, "fixed_bills_pay", id, month, &body)
-}
-
-fn pay(s: &WebState, h: &HeaderMap, tool: &str, id: i64, month: String, body: &Bytes) -> Reply {
-    signed_in(s, h)?;
-    let paid = flag(&fields(body, &["paid"])?, "paid");
-    Ok(reply(
-        "update",
-        tools::call(&s.db, tool, json!({"id": id, "month": month, "paid": paid})),
-        "",
-    ))
+/// PATCH .../{id}/.../{month} {"paid": bool}: marks one month of a card bill, income or
+/// fixed bill paid with `tool`.
+fn pay(tool: &'static str) -> MethodRouter<WebState> {
+    patch(
+        move |State(s): State<WebState>,
+              h: HeaderMap,
+              Path((id, month)): Path<(i64, String)>,
+              body: Bytes| async move {
+            signed_in(&s, &h)?;
+            let paid = flag(&fields(&body)?, "paid");
+            Page::Ok(reply(
+                "update",
+                tools::call(&s.db, tool, json!({"id": id, "month": month, "paid": paid})),
+                "",
+            ))
+        },
+    )
 }

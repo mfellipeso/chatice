@@ -85,13 +85,18 @@ pub fn create(c: &Connection, u: NewUser) -> Result<User, String> {
         .ok_or("user not found".into())
 }
 
+/// The user matching `cond`: a WHERE clause, optionally after a JOIN.
+pub(super) fn one(
+    c: &Connection,
+    cond: &str,
+    p: impl rusqlite::Params,
+) -> rusqlite::Result<Option<User>> {
+    c.query_row(&format!("SELECT {COLUMNS} FROM users {cond}"), p, row)
+        .optional()
+}
+
 pub fn get(c: &Connection, id: i64) -> rusqlite::Result<Option<User>> {
-    c.query_row(
-        &format!("SELECT {COLUMNS} FROM users WHERE id = ?1"),
-        [id],
-        row,
-    )
-    .optional()
+    one(c, "WHERE id = ?1", [id])
 }
 
 pub fn list(c: &Connection) -> rusqlite::Result<Vec<User>> {
@@ -154,13 +159,11 @@ pub fn update_profile(
 }
 
 pub fn find_by_phone(c: &Connection, raw: &str) -> rusqlite::Result<Option<User>> {
-    let key = phone_key(&normalize_phone(raw));
-    c.query_row(
-        &format!("SELECT {COLUMNS} FROM users WHERE phone_key = ?1"),
-        [key],
-        row,
+    one(
+        c,
+        "WHERE phone_key = ?1",
+        [phone_key(&normalize_phone(raw))],
     )
-    .optional()
 }
 
 #[cfg(test)]
