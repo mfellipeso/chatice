@@ -149,7 +149,14 @@ impl Agent {
                 let name = call.function.name;
                 let args = call.function.arguments;
                 let out = self.run_tool(&name, args.clone());
-                turn.calls.push((name.clone(), args));
+                // tool_use is recorded as the registry tool it ran.
+                let (ran, ran_args) = match (name.as_str(), &args["name"]) {
+                    ("tool_use", Value::String(inner)) => {
+                        (inner.clone(), args["arguments"].clone())
+                    }
+                    _ => (name.clone(), args),
+                };
+                turn.calls.push((ran, ran_args));
                 let mut msg = Message::new("tool", out.to_string());
                 msg.tool_name = Some(name);
                 messages.push(msg);
@@ -268,6 +275,13 @@ impl Agent {
                     info!(slug = %a.slug, chars = a.content.chars().count(), "note written");
                     Ok(json!({"ok": true}))
                 }),
+            "tool_search" => serde_json::from_value::<ToolSearch>(args)
+                .map_err(|e| format!("invalid arguments: {e}"))
+                .map(|a| json!(search_tools(&a.query, a.limit.unwrap_or(5).clamp(1, 20)))),
+            "tool_use" => serde_json::from_value::<ToolUse>(args)
+                .map_err(|e| format!("invalid arguments: {e}"))
+                .and_then(|a| tools::call(&self.db, &a.name, a.arguments)),
+            // A registry tool called by name (known from the guide) runs directly.
             _ => tools::call(&self.db, name, args),
         };
         result.unwrap_or_else(|e| json!({"error": e}))
@@ -293,12 +307,80 @@ impl Agent {
     }
 }
 
+/// tool_search input.
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+struct ToolSearch {
+    /// Regex terms separated by spaces, matched against tool names and descriptions.
+    query: String,
+    /// How many matches to return (default 5, max 20).
+    limit: Option<usize>,
+}
+
+/// tool_use input.
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+struct ToolUse {
+    /// Exact tool name, as tool_search returned it.
+    name: String,
+    /// The tool's arguments, following the schema tool_search returned.
+    #[serde(default)]
+    arguments: Value,
+}
+
 fn is_agent_tool(name: &Value) -> bool {
     name.as_str()
         .is_some_and(|n| n.starts_with("memory_") || n.starts_with("note_"))
 }
 
-/// Registry tools plus the agent-only memory and note tools, in Ollama's function format.
+/// Registry tools ranked for a search: every whitespace-separated term is a case-insensitive
+/// regex (matched literally when it does not compile). Per term: the exact name scores 10, a
+/// name match 5, each description match 1 (at most 3). Hits carry their input schema, ready
+/// for tool_use.
+pub(crate) fn search_tools(query: &str, limit: usize) -> Vec<Value> {
+    let terms: Vec<regex::Regex> = query
+        .split_whitespace()
+        .filter_map(|t| {
+            regex::RegexBuilder::new(t)
+                .case_insensitive(true)
+                .build()
+                .or_else(|_| {
+                    regex::RegexBuilder::new(&regex::escape(t))
+                        .case_insensitive(true)
+                        .build()
+                })
+                .ok()
+        })
+        .collect();
+    let mut hits: Vec<(i64, tools::ToolSpec)> = tools::specs()
+        .into_iter()
+        .map(|s| {
+            let score = terms
+                .iter()
+                .map(|t| {
+                    let name = if t.as_str().eq_ignore_ascii_case(s.name) {
+                        10
+                    } else if t.is_match(s.name) {
+                        5
+                    } else {
+                        0
+                    };
+                    name + t.find_iter(s.description).count().min(3) as i64
+                })
+                .sum();
+            (score, s)
+        })
+        .filter(|(score, _)| *score > 0)
+        .collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.name.cmp(b.1.name)));
+    hits.into_iter()
+        .take(limit)
+        .map(|(score, s)| {
+            json!({"name": s.name, "description": s.description, "score": score, "parameters": s.schema})
+        })
+        .collect()
+}
+
+/// The agent-only memory and note tools plus tool_search / tool_use, in Ollama's function
+/// format. Registry tools are not sent on every round: the model finds them with tool_search.
 fn tool_defs() -> Vec<Value> {
     let schema = |s: schemars::Schema| serde_json::to_value(s).unwrap_or_default();
     let memory = [
@@ -328,10 +410,21 @@ fn tool_defs() -> Vec<Value> {
             schema(schemars::schema_for!(NoteWrite)),
         ),
     ];
-    tools::specs()
+    let finder = [
+        (
+            "tool_search",
+            "Find the household tools for a task: query is one or more regex terms over tool names and descriptions (e.g. \"bill|boleto\", \"^pots_\"). Returns the best matches with their input schema.",
+            schema(schemars::schema_for!(ToolSearch)),
+        ),
+        (
+            "tool_use",
+            "Run a household tool found with tool_search: name plus its arguments object.",
+            schema(schemars::schema_for!(ToolUse)),
+        ),
+    ];
+    memory
         .into_iter()
-        .map(|s| (s.name, s.description, s.schema))
-        .chain(memory)
+        .chain(finder)
         .map(|(name, description, parameters)| {
             json!({"type": "function", "function": {"name": name, "description": description, "parameters": parameters}})
         })

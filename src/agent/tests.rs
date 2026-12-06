@@ -116,9 +116,24 @@ async fn runs_tool_calls_and_returns_final_reply() {
     let reqs = requests.lock().unwrap();
     assert_eq!(reqs[0]["model"], "m");
     assert_eq!(reqs[0]["stream"], false);
+    let names: Vec<&str> = reqs[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap())
+        .collect();
     assert_eq!(
-        reqs[0]["tools"].as_array().unwrap().len(),
-        crate::tools::specs().len() + 5
+        names,
+        vec![
+            "memory_read",
+            "memory_write",
+            "note_list",
+            "note_read",
+            "note_write",
+            "tool_search",
+            "tool_use"
+        ],
+        "registry tools are found on demand, not sent on every round"
     );
     assert_eq!(reqs[0]["tools"][0]["type"], "function");
     assert_eq!(
@@ -555,5 +570,78 @@ async fn compaction_runs_a_maintenance_round_that_saves_notes_and_refactors_memo
     assert_eq!(
         std::fs::read_to_string(&a.memory_path).unwrap(),
         "- Household: [[people]]"
+    );
+}
+
+#[test]
+fn tool_search_ranks_regex_matches_by_score() {
+    let hits = search_tools("bill", 5);
+    let names: Vec<&str> = hits.iter().map(|h| h["name"].as_str().unwrap()).collect();
+    assert_eq!(names.len(), 5, "limit respected");
+    assert!(
+        names.iter().all(|n| n.contains("bill")),
+        "name matches rank above description-only ones: {names:?}"
+    );
+    let scores: Vec<i64> = hits.iter().map(|h| h["score"].as_i64().unwrap()).collect();
+    assert!(scores.is_sorted_by(|a, b| a >= b), "{scores:?}");
+
+    let exact = search_tools("bills_create", 3);
+    assert_eq!(exact[0]["name"], "bills_create", "an exact name wins");
+    let alt = search_tools("^pots_(move|list)$", 5);
+    let alt: Vec<&str> = alt.iter().map(|h| h["name"].as_str().unwrap()).collect();
+    assert_eq!(alt, vec!["pots_list", "pots_move"], "a real regex");
+    assert!(
+        search_tools("((", 5).is_empty(),
+        "a broken pattern is matched literally"
+    );
+    assert!(search_tools("zzzz-nothing", 5).is_empty());
+}
+
+#[tokio::test]
+async fn tool_search_gives_schemas_and_tool_use_runs_the_registry_tool() {
+    let (url, requests) = fake(|req| {
+        let tools_done = req["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["role"] == "tool")
+            .count();
+        match tools_done {
+            0 => tool_call("tool_search", json!({"query": "^shopping_items_create$"})),
+            1 => tool_call(
+                "tool_use",
+                json!({"name": "shopping_items_create", "arguments": {"item": "coffee"}}),
+            ),
+            _ => text("Added."),
+        }
+    })
+    .await;
+    let a = agent(url);
+    let turn = a
+        .handle("chat", "Ana", None, "pt-BR", "out of coffee")
+        .await
+        .unwrap();
+    assert_eq!(turn.reply, "Added.");
+    assert_eq!(
+        turn.calls[1],
+        (
+            "shopping_items_create".to_string(),
+            json!({"item": "coffee"})
+        ),
+        "the call is recorded as the tool that ran"
+    );
+    let listed = crate::tools::call(&a.db, "shopping_items_list", json!({})).unwrap();
+    assert_eq!(listed["data"][0]["item"], "coffee");
+    let reqs = requests.lock().unwrap();
+    let fetched: Value = serde_json::from_str(
+        reqs[1]["messages"].as_array().unwrap().last().unwrap()["content"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(fetched[0]["name"], "shopping_items_create");
+    assert!(
+        fetched[0]["parameters"]["properties"]["item"].is_object(),
+        "each hit carries its input schema"
     );
 }
