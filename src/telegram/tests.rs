@@ -105,6 +105,15 @@ async fn groups_need_allowed_chats_and_bots_are_ignored() {
         unknown.get("reply_markup").is_none(),
         "contact buttons work in private chats only"
     );
+    let card = msg(
+        json!({"chat": {"id": -100, "type": "supergroup"}, "from": {"id": 8},
+        "contact": {"phone_number": "5511987654321", "user_id": 8}}),
+    );
+    assert_eq!(
+        answer(&a, &card, &["-100".into()], "en").await,
+        None,
+        "codes never go to groups"
+    );
     let bot = msg(
         json!({"chat": {"id": 7, "type": "private"}, "from": {"id": 9, "is_bot": true}, "text": "hi"}),
     );

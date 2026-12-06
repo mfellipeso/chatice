@@ -630,39 +630,44 @@ fn profile_page(
     }
 }
 
-/// Saves both chat phones. A new WhatsApp phone gets its confirmation code right away; a
-/// Telegram one once its owner shares the phone with the bot.
+/// Saves both chat phones; a new WhatsApp phone gets a confirmation code, returned to be sent
+/// once the change is committed. Telegram codes come from the bot when the phone is shared.
 pub(super) fn save_contacts(
-    state: &WebState,
     c: &Connection,
     user: &users::User,
     whatsapp: &str,
     telegram: &str,
-) -> Result<(), String> {
+) -> Result<Option<Outgoing>, String> {
     contacts::set(c, user.id, contacts::TELEGRAM, telegram)?;
     if contacts::set(c, user.id, contacts::WHATSAPP, whatsapp)? {
-        send_whatsapp_code(state, c, user)?;
+        return whatsapp_code(c, user);
     }
-    Ok(())
+    Ok(None)
 }
 
-/// A fresh code to the user's WhatsApp phone, if they have one.
-fn send_whatsapp_code(state: &WebState, c: &Connection, user: &users::User) -> Result<(), String> {
+/// Queues a code for the WhatsApp bot; delivery is logged there.
+pub(super) fn queue(state: &WebState, code: Option<Outgoing>) {
+    if let Some(m) = code {
+        let _ = state.whatsapp_out.send(m);
+    }
+}
+
+/// A fresh code for the user's unconfirmed WhatsApp phone; None while one went out a minute ago.
+fn whatsapp_code(c: &Connection, user: &users::User) -> Result<Option<Outgoing>, String> {
     let Some(contact) = contacts::of(c, user.id)
         .map_err(|e| e.to_string())?
         .whatsapp
     else {
-        return Ok(());
+        return Ok(None);
     };
     let code = contacts::issue_code(c, user.id, contacts::WHATSAPP).map_err(|e| e.to_string())?;
-    let text = i18n::t(&user.locale, "code.message").replace("{code}", &code);
-    // Delivery is logged by the bot.
-    let _ = state.whatsapp_out.send(Outgoing {
-        phone: contact.phone,
-        text,
-    });
-    info!(user = %user.username, "whatsapp code issued");
-    Ok(())
+    Ok(code.map(|code| {
+        info!(user = %user.username, "whatsapp code issued");
+        Outgoing {
+            phone: contact.phone,
+            text: crate::chat::code_message(&user.locale, &user.username, &code),
+        }
+    }))
 }
 
 #[derive(Deserialize)]
@@ -681,6 +686,7 @@ pub async fn profile(
         "password" => Some("profile.password_saved"),
         "confirmed" => Some("profile.confirmed"),
         "code_sent" => Some("profile.code_resent"),
+        "code_wait" => Some("profile.code_wait"),
         _ => None,
     };
     let (_, user) = session::user(&state, &headers)?;
@@ -709,14 +715,16 @@ pub async fn save_profile(
 ) -> Page {
     let (_, user) = session::user(&state, &headers)?;
     let saved = state.with_db(|c| {
-        Ok::<_, ()>(
-            users::update_profile(c, user.id, &f.display_name, &f.locale)
-                .and_then(|u| users::set_pronouns(c, u.id, &f.pronouns).map(|_| u))
-                .and_then(|u| save_contacts(&state, c, &u, &f.whatsapp, &f.telegram).map(|_| u)),
-        )
+        Ok::<_, ()>(store::atomic(c, |c| {
+            let u = users::update_profile(c, user.id, &f.display_name, &f.locale)?;
+            users::set_pronouns(c, u.id, &f.pronouns)?;
+            let code = save_contacts(c, &u, &f.whatsapp, &f.telegram)?;
+            Ok((u, code))
+        }))
     })?;
     Ok(match saved {
-        Ok(u) => {
+        Ok((u, code)) => {
+            queue(&state, code);
             info!(user = %u.username, "profile updated");
             see_other("/profile?saved=profile", None)
         }
@@ -755,8 +763,14 @@ pub async fn confirm_contact(
 
 pub async fn resend_code(State(state): State<WebState>, headers: HeaderMap) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    state.with_db(|c| send_whatsapp_code(&state, c, &user))?;
-    Ok(see_other("/profile?saved=code_sent", None))
+    let code = state.with_db(|c| whatsapp_code(c, &user))?;
+    let notice = if code.is_some() {
+        "code_sent"
+    } else {
+        "code_wait"
+    };
+    queue(&state, code);
+    Ok(see_other(&format!("/profile?saved={notice}"), None))
 }
 
 /// Locale key for a users store error; `fallback` for any other.

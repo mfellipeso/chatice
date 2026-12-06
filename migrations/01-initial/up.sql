@@ -111,9 +111,11 @@ CREATE TABLE contacts (
     code_hash TEXT,
     code_expires_at TEXT,
     code_attempts INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (user_id, channel),
-    UNIQUE (channel, phone_key)
+    PRIMARY KEY (user_id, channel)
 );
+-- Anyone may claim a phone, but only one user per channel can confirm it (and a Telegram account).
+CREATE UNIQUE INDEX contacts_phone ON contacts (channel, phone_key) WHERE verified = 1;
+CREATE UNIQUE INDEX contacts_chat ON contacts (channel, chat_id) WHERE verified = 1;
 CREATE TABLE sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,

@@ -49,6 +49,13 @@ fn route<'a>(
     }
 }
 
+/// The text carrying a phone confirmation code; it names the account it confirms.
+pub fn code_message(locale: &str, username: &str, code: &str) -> String {
+    crate::i18n::t(locale, "code.message")
+        .replace("{user}", username)
+        .replace("{code}", code)
+}
+
 /// What a channel sends back.
 #[derive(Debug, PartialEq)]
 pub enum Reply {

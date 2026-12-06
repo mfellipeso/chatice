@@ -292,5 +292,6 @@
   "profile.confirmed": "Phone confirmed.",
   "profile.code_resent": "New code sent.",
   "profile.bad_code": "Wrong or expired code.",
-  "code.message": "Your chatice code: {code}. Type it on your profile to confirm this number."
+  "code.message": "chatice code for @{user}: {code}. Type it on that profile to confirm this number. Not you? Ignore this message.",
+  "profile.code_wait": "Wait a minute before asking for another code."
 }

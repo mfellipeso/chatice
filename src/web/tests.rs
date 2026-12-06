@@ -512,8 +512,12 @@ async fn profile_updates_name_phones_and_language() {
     }
 
     let res = post(&c.app, "/profile/resend", Some(&cookie), "").await;
-    assert_eq!(res.location(), "/profile?saved=code_sent");
-    assert_eq!(c.outbox.try_recv().unwrap().phone, "5511912345678");
+    assert_eq!(
+        res.location(),
+        "/profile?saved=code_wait",
+        "confirmed phones get no more codes"
+    );
+    assert!(c.outbox.try_recv().is_err());
 
     for (bad, says) in [
         (
@@ -662,6 +666,17 @@ async fn admin_logs_in_with_the_env_password_and_creates_users() {
         "5511911112222",
         "the new user gets a code"
     );
+
+    // A bad phone creates nothing, so the same username works once fixed.
+    let form = |phone: &str| {
+        format!(
+            "username=dora&display_name=Dora&whatsapp={phone}&locale=en&password=dora-pw-1&confirm=dora-pw-1"
+        )
+    };
+    let bad = post(&c.app, "/admin/users", Some(&admin), &form("abc")).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let good = post(&c.app, "/admin/users", Some(&admin), &form("5511922223333")).await;
+    assert_eq!(good.status, StatusCode::SEE_OTHER, "{}", good.body);
 
     let typo = post(
         &c.app,

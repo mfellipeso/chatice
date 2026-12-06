@@ -15,6 +15,9 @@ use tracing::{error, info, warn};
 #[cfg(test)]
 mod tests;
 
+/// Long-poll wait; the HTTP timeout is a bit longer, so a dead connection cannot hang the bot.
+const POLL_SECONDS: u64 = 50;
+
 #[derive(Deserialize)]
 struct Update {
     update_id: i64,
@@ -83,28 +86,34 @@ pub async fn answer(
     let chat_id = m.chat.id;
     let telegram_id = from.id.to_string();
     if let Some(contact) = &m.contact {
-        // Only the sender's own card: Telegram ties its phone to their account.
-        if contact.user_id != Some(from.id) {
+        // Only the sender's own card, and only in private: codes must not reach a group.
+        if contact.user_id != Some(from.id) || m.chat.kind != "private" {
             return None;
         }
         let found = db(agent, |c| {
-            contacts::attach_telegram(c, &contact.phone_number, &telegram_id)
-        });
-        let text = match found {
-            None => i18n::t(default_locale, "chat.unregistered"),
-            Some((u, true)) => {
-                i18n::t(&u.locale, "telegram.linked").replace("{name}", &u.display_name)
-            }
-            Some((u, false)) => {
-                let code = db(agent, |c| {
-                    contacts::issue_code(c, u.id, contacts::TELEGRAM).map(Some)
-                })?;
+            contacts::attach_telegram(c, &contact.phone_number, &telegram_id).map(Some)
+        })
+        .unwrap_or_default();
+        let mut lines = Vec::new();
+        for (u, linked) in &found {
+            if *linked {
+                lines
+                    .push(i18n::t(&u.locale, "telegram.linked").replace("{name}", &u.display_name));
+            } else if let Some(code) =
+                db(agent, |c| contacts::issue_code(c, u.id, contacts::TELEGRAM))
+            {
                 info!(user = %u.username, "telegram code issued");
-                i18n::t(&u.locale, "code.message").replace("{code}", &code)
+                lines.push(chat::code_message(&u.locale, &u.username, &code));
             }
-        };
+        }
+        if found.is_empty() {
+            lines.push(i18n::t(default_locale, "chat.unregistered"));
+        }
+        if lines.is_empty() {
+            lines.push(i18n::t(default_locale, "profile.code_wait"));
+        }
         return Some(
-            json!({"chat_id": chat_id, "text": text, "reply_markup": {"remove_keyboard": true}}),
+            json!({"chat_id": chat_id, "text": lines.join("\n\n"), "reply_markup": {"remove_keyboard": true}}),
         );
     }
     let chat = chat_id.to_string();
@@ -172,16 +181,20 @@ impl Bot {
     }
 }
 
-/// Long-polls updates forever; a failed poll is retried after a pause.
+/// Long-polls updates forever; a failed poll is retried after a pause. Each message runs in its
+/// own task, so the next poll confirms it to Telegram right away (no replay after a restart).
 pub async fn run(token: String, agent: Arc<Agent>, allowed: Vec<String>, default_locale: String) {
-    let bot = Bot {
-        http: reqwest::Client::new(),
-        token,
-    };
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(POLL_SECONDS + 10))
+        .build()
+        .expect("reqwest client");
+    let bot = Arc::new(Bot { http, token });
+    let (allowed, default_locale) = (Arc::new(allowed), Arc::new(default_locale));
     let mut offset = 0;
     info!("telegram polling");
     loop {
-        let poll = json!({"offset": offset, "timeout": 50, "allowed_updates": ["message"]});
+        let poll =
+            json!({"offset": offset, "timeout": POLL_SECONDS, "allowed_updates": ["message"]});
         let updates = match bot.call("getUpdates", &poll).await {
             Ok(v) => serde_json::from_value::<Vec<Update>>(v).map_err(|e| e.to_string()),
             Err(e) => Err(e),
@@ -197,13 +210,21 @@ pub async fn run(token: String, agent: Arc<Agent>, allowed: Vec<String>, default
         for update in updates {
             offset = update.update_id + 1;
             let Some(m) = update.message else { continue };
-            let Some(body) = answer(&agent, &m, &allowed, &default_locale).await else {
-                continue;
-            };
-            // ponytail: no 4096-char split or 429 retry; replies are short and traffic is one household.
-            if let Err(e) = bot.call("sendMessage", &body).await {
-                error!(chat = m.chat.id, error = %e, "telegram send failed");
-            }
+            let (bot, agent, allowed, locale) = (
+                bot.clone(),
+                agent.clone(),
+                allowed.clone(),
+                default_locale.clone(),
+            );
+            tokio::spawn(async move {
+                let Some(body) = answer(&agent, &m, &allowed, &locale).await else {
+                    return;
+                };
+                // ponytail: no 4096-char split or 429 retry; replies are short and traffic is one household.
+                if let Err(e) = bot.call("sendMessage", &body).await {
+                    error!(chat = m.chat.id, error = %e, "telegram send failed");
+                }
+            });
         }
     }
 }

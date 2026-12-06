@@ -43,6 +43,17 @@ pub fn open(path: &str) -> Result<Db, String> {
     Ok(Arc::new(Mutex::new(conn)))
 }
 
+/// Runs `f` in a transaction: committed when it succeeds, rolled back when it fails.
+pub fn atomic<T>(
+    c: &Connection,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+    let value = f(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(value)
+}
+
 /// Runs `f` on the locked connection.
 pub fn with<T>(db: &Db, f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
     let c = db

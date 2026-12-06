@@ -292,5 +292,6 @@
   "profile.confirmed": "Telefone confirmado.",
   "profile.code_resent": "Novo código enviado.",
   "profile.bad_code": "Código errado ou vencido.",
-  "code.message": "Seu código do chatice: {code}. Digite no seu perfil para confirmar este número."
+  "code.message": "Código do chatice para @{user}: {code}. Digite no perfil dessa conta para confirmar este número. Não foi você? Ignore esta mensagem.",
+  "profile.code_wait": "Espere um minuto para pedir outro código."
 }

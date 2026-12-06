@@ -157,21 +157,24 @@ pub async fn create_user(
     }
     let hash = auth::hash_password(&f.password);
     let created = state.db.lock().map_err(|e| e.to_string()).and_then(|c| {
-        let user = users::create(
-            &c,
-            NewUser {
-                username: &f.username,
-                display_name: &f.display_name,
-                locale: &f.locale,
-            },
-        )?;
-        super::pages::save_contacts(&state, &c, &user, &f.whatsapp, &f.telegram)?;
-        users::set_password(&c, user.id, &hash).map_err(|e| e.to_string())?;
-        users::set_pronouns(&c, user.id, &f.pronouns)?;
-        Ok(user)
+        crate::store::atomic(&c, |c| {
+            let user = users::create(
+                c,
+                NewUser {
+                    username: &f.username,
+                    display_name: &f.display_name,
+                    locale: &f.locale,
+                },
+            )?;
+            users::set_password(c, user.id, &hash).map_err(|e| e.to_string())?;
+            users::set_pronouns(c, user.id, &f.pronouns)?;
+            let code = super::pages::save_contacts(c, &user, &f.whatsapp, &f.telegram)?;
+            Ok((user, code))
+        })
     });
     match created {
-        Ok(user) => {
+        Ok((user, code)) => {
+            super::pages::queue(&state, code);
             info!(user = %user.username, "user created by admin");
             see_other("/admin", None)
         }
