@@ -93,12 +93,26 @@ CREATE TABLE users (
     id INTEGER PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,
     display_name TEXT NOT NULL,
-    phone TEXT,
-    phone_key TEXT UNIQUE,
     locale TEXT NOT NULL,
     pronouns TEXT CHECK (pronouns IN ('he', 'she', 'they', 'any')),
     password_hash TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+-- A user's phone on each chat channel; the bot only answers verified ones.
+CREATE TABLE contacts (
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'telegram')),
+    phone TEXT NOT NULL,
+    phone_key TEXT NOT NULL,
+    -- Telegram user id, once they shared this phone with the bot.
+    chat_id TEXT,
+    verified INTEGER NOT NULL DEFAULT 0,
+    -- Pending 6-digit confirmation code (SHA-256), its expiry and wrong tries.
+    code_hash TEXT,
+    code_expires_at TEXT,
+    code_attempts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, channel),
+    UNIQUE (channel, phone_key)
 );
 CREATE TABLE sessions (
     token_hash TEXT PRIMARY KEY,

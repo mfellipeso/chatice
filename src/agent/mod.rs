@@ -8,7 +8,7 @@ mod notes;
 mod prompt;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::store::{Db, conversation};
 use crate::tools;
@@ -274,14 +274,6 @@ impl Agent {
             _ => tools::call(&self.db, name, args),
         };
         result.unwrap_or_else(|e| json!({"error": e}))
-    }
-
-    /// Household user owning this phone number, if any.
-    pub fn user_by_phone(&self, phone: &str) -> Option<crate::store::users::User> {
-        self.with_db(|c| crate::store::users::find_by_phone(c, phone))
-            .inspect_err(|e| error!(error = %e, "user lookup failed"))
-            .ok()
-            .flatten()
     }
 
     fn with_db<T>(

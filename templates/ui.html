@@ -21,6 +21,20 @@
 <label for="confirm">{{ tr.t("ui.repeat_password") }}</label>
 <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" required>{% endmacro %}
 
+{# A chat phone with its confirmation state, for tables. #}
+{% macro contact(tr, k) %}{% if let Some(k) = k %}{{ k.phone }} {% if k.verified %}<span title="{{ tr.t("profile.verified") }}">✓</span>{% else %}<span class="dim">{{ tr.t("profile.unconfirmed") }}</span>{% endif %}{% else %}<span class="dim">—</span>{% endif %}{% endmacro %}
+
+{# Confirmation state shown next to a phone label. #}
+{% macro contact_state(tr, k) %}{% if let Some(k) = k %}{% if k.verified %}<span class="dim">✓ {{ tr.t("profile.verified") }}</span>{% else %}<span class="dim">{{ tr.t("profile.unconfirmed") }}</span>{% endif %}{% endif %}{% endmacro %}
+
+{# Form for the 6-digit code that confirms the phone on channel. #}
+{% macro code_form(tr, channel, hint) %}<form method="post" action="/profile/confirm" class="stack">
+<input type="hidden" name="channel" value="{{ channel }}">
+<label for="code-{{ channel }}">{{ hint }}</label>
+<input id="code-{{ channel }}" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+<button type="submit" class="primary">❯ {{ tr.t("profile.confirm") }}</button>
+</form>{% endmacro %}
+
 {# Breadcrumb from home; parent is optional. #}
 {% macro crumbs(tr, parent_href, parent, current) %}<nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a>{% if !parent_href.is_empty() %}<a href="{{ parent_href }}">{{ parent }}</a>{% endif %}<span aria-current="page">{{ current }}</span></nav>{% endmacro %}
 

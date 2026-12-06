@@ -86,7 +86,6 @@ mod tests {
             NewUser {
                 username: "ana",
                 display_name: "Ana",
-                phone: None,
                 locale: "pt-BR",
             },
         )

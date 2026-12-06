@@ -9,12 +9,14 @@ use super::views::{
     ShoppingListsPage, Tr, TransactionsPage, Txn, Wish, WishesPage, render,
 };
 use crate::store::sessions::{self, Subject};
-use crate::store::{self, conversation, users};
+use crate::store::{self, contacts, conversation, users};
+use crate::whatsapp::Outgoing;
 use crate::{auth, i18n, tools};
 use axum::Form;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
+use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tracing::{info, warn};
@@ -169,9 +171,7 @@ pub async fn set_lang(
         return see_other(&back, None);
     }
     if let Ok((_, user)) = session::user(&state, &headers) {
-        let saved = state.with_db(|c| {
-            users::update_profile(c, user.id, &user.display_name, user.phone.as_deref(), &code)
-        });
+        let saved = state.with_db(|c| users::update_profile(c, user.id, &user.display_name, &code));
         match saved {
             Ok(_) => info!(user = %user.username, locale = %code, "language changed"),
             Err(_) => warn!(user = %user.username, "language change failed"),
@@ -613,6 +613,7 @@ pub async fn wishes(State(state): State<WebState>, headers: HeaderMap) -> Page {
 }
 
 fn profile_page(
+    state: &WebState,
     user: users::User,
     notice: Option<&'static str>,
     error: Option<&'static str>,
@@ -620,10 +621,48 @@ fn profile_page(
     ProfilePage {
         tr: Tr::new(&user.locale),
         nav: "user",
+        contacts: state
+            .with_db(|c| contacts::of(c, user.id))
+            .unwrap_or_default(),
         user,
         notice,
         error,
     }
+}
+
+/// Saves both chat phones. A new WhatsApp phone gets its confirmation code right away; a
+/// Telegram one once its owner shares the phone with the bot.
+pub(super) fn save_contacts(
+    state: &WebState,
+    c: &Connection,
+    user: &users::User,
+    whatsapp: &str,
+    telegram: &str,
+) -> Result<(), String> {
+    contacts::set(c, user.id, contacts::TELEGRAM, telegram)?;
+    if contacts::set(c, user.id, contacts::WHATSAPP, whatsapp)? {
+        send_whatsapp_code(state, c, user)?;
+    }
+    Ok(())
+}
+
+/// A fresh code to the user's WhatsApp phone, if they have one.
+fn send_whatsapp_code(state: &WebState, c: &Connection, user: &users::User) -> Result<(), String> {
+    let Some(contact) = contacts::of(c, user.id)
+        .map_err(|e| e.to_string())?
+        .whatsapp
+    else {
+        return Ok(());
+    };
+    let code = contacts::issue_code(c, user.id, contacts::WHATSAPP).map_err(|e| e.to_string())?;
+    let text = i18n::t(&user.locale, "code.message").replace("{code}", &code);
+    // Delivery is logged by the bot.
+    let _ = state.whatsapp_out.send(Outgoing {
+        phone: contact.phone,
+        text,
+    });
+    info!(user = %user.username, "whatsapp code issued");
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -640,16 +679,24 @@ pub async fn profile(
     let notice = match q.saved.as_str() {
         "profile" => Some("profile.saved"),
         "password" => Some("profile.password_saved"),
+        "confirmed" => Some("profile.confirmed"),
+        "code_sent" => Some("profile.code_resent"),
         _ => None,
     };
     let (_, user) = session::user(&state, &headers)?;
-    Ok(render(StatusCode::OK, profile_page(user, notice, None)))
+    Ok(render(
+        StatusCode::OK,
+        profile_page(&state, user, notice, None),
+    ))
 }
 
 #[derive(Deserialize)]
 pub struct ProfileForm {
     display_name: String,
-    phone: String,
+    #[serde(default)]
+    whatsapp: String,
+    #[serde(default)]
+    telegram: String,
     locale: String,
     #[serde(default)]
     pronouns: String,
@@ -663,8 +710,9 @@ pub async fn save_profile(
     let (_, user) = session::user(&state, &headers)?;
     let saved = state.with_db(|c| {
         Ok::<_, ()>(
-            users::update_profile(c, user.id, &f.display_name, Some(&f.phone), &f.locale)
-                .and_then(|u| users::set_pronouns(c, u.id, &f.pronouns).map(|_| u)),
+            users::update_profile(c, user.id, &f.display_name, &f.locale)
+                .and_then(|u| users::set_pronouns(c, u.id, &f.pronouns).map(|_| u))
+                .and_then(|u| save_contacts(&state, c, &u, &f.whatsapp, &f.telegram).map(|_| u)),
         )
     })?;
     Ok(match saved {
@@ -675,9 +723,40 @@ pub async fn save_profile(
         Err(e) => {
             warn!(user = %user.username, error = %e, "profile update failed");
             let key = user_error_key(&e, "profile.error");
-            render(StatusCode::BAD_REQUEST, profile_page(user, None, Some(key)))
+            render(
+                StatusCode::BAD_REQUEST,
+                profile_page(&state, user, None, Some(key)),
+            )
         }
     })
+}
+
+#[derive(Deserialize)]
+pub struct CodeForm {
+    channel: String,
+    #[serde(default)]
+    code: String,
+}
+
+pub async fn confirm_contact(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Form(f): Form<CodeForm>,
+) -> Page {
+    let (_, user) = session::user(&state, &headers)?;
+    if state.with_db(|c| contacts::confirm(c, user.id, &f.channel, &f.code))? {
+        info!(user = %user.username, channel = %f.channel, "phone confirmed");
+        return Ok(see_other("/profile?saved=confirmed", None));
+    }
+    warn!(user = %user.username, channel = %f.channel, "phone confirmation failed");
+    let page = profile_page(&state, user, None, Some("profile.bad_code"));
+    Ok(render(StatusCode::BAD_REQUEST, page))
+}
+
+pub async fn resend_code(State(state): State<WebState>, headers: HeaderMap) -> Page {
+    let (_, user) = session::user(&state, &headers)?;
+    state.with_db(|c| send_whatsapp_code(&state, c, &user))?;
+    Ok(see_other("/profile?saved=code_sent", None))
 }
 
 /// Locale key for a users store error; `fallback` for any other.
@@ -712,7 +791,7 @@ pub async fn change_password(
         warn!(user = %user.username, "password change rejected");
         return Ok(render(
             StatusCode::UNPROCESSABLE_ENTITY,
-            profile_page(user, None, Some("profile.password_mismatch")),
+            profile_page(&state, user, None, Some("profile.password_mismatch")),
         ));
     }
     let current_ok = check_password(&state, &user.username, &f.current).is_some();
@@ -725,7 +804,7 @@ pub async fn change_password(
     };
     if let Some((status, key)) = problem {
         warn!(user = %user.username, reason = key, "password change rejected");
-        return Ok(render(status, profile_page(user, None, Some(key))));
+        return Ok(render(status, profile_page(&state, user, None, Some(key))));
     }
     let hash = auth::hash_password(&f.new);
     state.with_db(|c| {

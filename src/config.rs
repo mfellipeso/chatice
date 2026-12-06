@@ -20,6 +20,8 @@ pub struct Config {
     pub admin_password: Option<String>,
     /// Public base URL (no trailing slash): OAuth issuer and MCP resource identifier.
     pub public_url: String,
+    /// Bot token from @BotFather. None disables Telegram.
+    pub telegram_token: Option<String>,
 }
 
 impl Config {
@@ -51,6 +53,7 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             admin_password: Some(var("ADMIN_PASSWORD", "")).filter(|v| !v.is_empty()),
+            telegram_token: Some(var("TELEGRAM_BOT_TOKEN", "")).filter(|v| !v.is_empty()),
         }
     }
 }
@@ -85,6 +88,7 @@ mod tests {
         assert_eq!(c.default_locale, "pt-BR");
         assert_eq!(c.admin_password, None);
         assert_eq!(c.public_url, "http://localhost:3000");
+        assert_eq!(c.telegram_token, None);
     }
 
     #[test]
@@ -94,10 +98,12 @@ mod tests {
             ("WA_PHONE", ""),
             ("OLLAMA_MODEL", "other"),
             ("ADMIN_PASSWORD", "s3cret"),
+            ("TELEGRAM_BOT_TOKEN", "123:abc"),
             ("PUBLIC_URL", "https://chatice.example/"),
         ]);
         assert_eq!(c.public_url, "https://chatice.example");
         assert_eq!(c.admin_password.as_deref(), Some("s3cret"));
+        assert_eq!(c.telegram_token.as_deref(), Some("123:abc"));
         assert_eq!(c.allowed_chats, vec!["123@g.us", "456@s.whatsapp.net"]);
         assert_eq!(c.wa_phone, None);
         assert_eq!(c.ollama_model, "other");

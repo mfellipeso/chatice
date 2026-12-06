@@ -19,16 +19,18 @@
           <tr>
             <th scope="col">{{ tr.t("admin.username") }}</th>
             <th scope="col">{{ tr.t("admin.display_name") }}</th>
-            <th scope="col">{{ tr.t("admin.phone") }}</th>
+            <th scope="col">{{ tr.t("profile.whatsapp") }}</th>
+            <th scope="col">{{ tr.t("profile.telegram") }}</th>
             <th scope="col">{{ tr.t("admin.locale") }}</th>
           </tr>
         </thead>
         <tbody>
-          {% for u in users %}
+          {% for (u, k) in users %}
           <tr>
             <th scope="row"><span class="dot ok" aria-hidden="true">●</span> {{ u.username }}</th>
             <td>{{ u.display_name }}</td>
-            <td>{% if let Some(p) = u.phone %}{{ p }}{% else %}<span class="dim">—</span>{% endif %}</td>
+            <td>{% call ui::contact(tr, k.whatsapp) %}{% endcall %}</td>
+            <td>{% call ui::contact(tr, k.telegram) %}{% endcall %}</td>
             <td>{{ u.locale }}</td>
           </tr>
           {% endfor %}
@@ -45,8 +47,10 @@
         <input id="username" name="username" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[a-z0-9._\-]+" value="{{ typed.username }}" required>
         <label for="display_name">{{ tr.t("admin.display_name") }}</label>
         <input id="display_name" name="display_name" type="text" autocomplete="off" value="{{ typed.display_name }}" required>
-        <label for="phone">{{ tr.t("admin.phone") }}</label>
-        <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="5511987654321" value="{{ typed.phone }}">
+        <label for="whatsapp">{{ tr.t("profile.whatsapp") }}</label>
+        <input id="whatsapp" name="whatsapp" type="tel" inputmode="tel" autocomplete="off" placeholder="5511987654321" value="{{ typed.whatsapp }}">
+        <label for="telegram">{{ tr.t("profile.telegram") }}</label>
+        <input id="telegram" name="telegram" type="tel" inputmode="tel" autocomplete="off" placeholder="5511987654321" value="{{ typed.telegram }}">
         {% call ui::locale_select(tr, tr.t("admin.locale"), typed.locale.as_str()) %}{% endcall %}
         {% call ui::pronoun_select(tr, typed.pronouns.as_str()) %}{% endcall %}
         {% call ui::new_password(tr, "password", tr.t("admin.initial_password")) %}{% endcall %}

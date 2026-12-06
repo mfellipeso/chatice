@@ -1,6 +1,7 @@
 //! Store layer: SQLite persistence. Knows tables and SQL, nothing about transports.
 
 mod balance;
+pub mod contacts;
 pub mod conversation;
 mod crud;
 mod fixed;

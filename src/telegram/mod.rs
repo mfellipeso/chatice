@@ -1,0 +1,209 @@
+//! Telegram channel: long-polls the Bot API, hands messages to the chat API, sends replies.
+//! A sender is identified by sharing their own phone once (a contact button), which links their
+//! Telegram account to the household user owning that phone.
+
+use crate::agent::Agent;
+use crate::chat::{self, Reply};
+use crate::i18n;
+use crate::store::{self, contacts};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+use tracing::{error, info, warn};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Deserialize)]
+struct Update {
+    update_id: i64,
+    message: Option<Message>,
+}
+
+#[derive(Deserialize)]
+pub struct Message {
+    chat: Chat,
+    from: Option<Sender>,
+    text: Option<String>,
+    contact: Option<Contact>,
+}
+
+#[derive(Deserialize)]
+struct Chat {
+    id: i64,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct Sender {
+    id: i64,
+    #[serde(default)]
+    is_bot: bool,
+}
+
+#[derive(Deserialize)]
+struct Contact {
+    phone_number: String,
+    user_id: Option<i64>,
+}
+
+/// Agent replies use chat style (*bold*); Telegram gets it as HTML, everything else escaped.
+pub fn html(text: &str) -> String {
+    static BOLD: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\*(\S[^*\n]*?)\*").unwrap());
+    let escaped = text
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    BOLD.replace_all(&escaped, "<b>$1</b>").into_owned()
+}
+
+/// Runs a lookup; a store error is logged and reads as nothing found.
+fn db<T>(
+    agent: &Agent,
+    f: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<Option<T>>,
+) -> Option<T> {
+    store::with(&agent.db, f)
+        .ok()?
+        .inspect_err(|e| error!(error = %e, "telegram lookup failed"))
+        .ok()
+        .flatten()
+}
+
+/// The sendMessage body answering `m`; None when nothing should be sent.
+pub async fn answer(
+    agent: &Agent,
+    m: &Message,
+    allowed: &[String],
+    default_locale: &str,
+) -> Option<Value> {
+    let from = m.from.as_ref()?;
+    let chat_id = m.chat.id;
+    let telegram_id = from.id.to_string();
+    if let Some(contact) = &m.contact {
+        // Only the sender's own card: Telegram ties its phone to their account.
+        if contact.user_id != Some(from.id) {
+            return None;
+        }
+        let found = db(agent, |c| {
+            contacts::attach_telegram(c, &contact.phone_number, &telegram_id)
+        });
+        let text = match found {
+            None => i18n::t(default_locale, "chat.unregistered"),
+            Some((u, true)) => {
+                i18n::t(&u.locale, "telegram.linked").replace("{name}", &u.display_name)
+            }
+            Some((u, false)) => {
+                let code = db(agent, |c| {
+                    contacts::issue_code(c, u.id, contacts::TELEGRAM).map(Some)
+                })?;
+                info!(user = %u.username, "telegram code issued");
+                i18n::t(&u.locale, "code.message").replace("{code}", &code)
+            }
+        };
+        return Some(
+            json!({"chat_id": chat_id, "text": text, "reply_markup": {"remove_keyboard": true}}),
+        );
+    }
+    let chat = chat_id.to_string();
+    let message = chat::Message {
+        chat: &chat,
+        is_group: m.chat.kind != "private",
+        from_me: from.is_bot,
+        text: m.text.as_deref(),
+    };
+    let user = || {
+        db(agent, |c| {
+            contacts::user(c, contacts::TELEGRAM, &telegram_id)
+        })
+    };
+    match chat::respond(agent, &message, allowed, user).await? {
+        Reply::Text(text) => {
+            Some(json!({"chat_id": chat_id, "text": html(&text), "parse_mode": "HTML"}))
+        }
+        Reply::Unregistered if message.is_group => {
+            info!(%chat, telegram_user = from.id, "unregistered sender");
+            Some(
+                json!({"chat_id": chat_id, "text": i18n::t(default_locale, "telegram.unregistered_group")}),
+            )
+        }
+        Reply::Unregistered => {
+            info!(%chat, telegram_user = from.id, "unregistered sender");
+            let button = json!({"text": i18n::t(default_locale, "telegram.share_button"), "request_contact": true});
+            Some(json!({
+                "chat_id": chat_id,
+                "text": i18n::t(default_locale, "telegram.share_phone"),
+                "reply_markup": {"keyboard": [[button]], "resize_keyboard": true, "one_time_keyboard": true},
+            }))
+        }
+    }
+}
+
+/// Bot API client. The token is part of every URL, so errors are logged without it.
+struct Bot {
+    http: reqwest::Client,
+    token: String,
+}
+
+impl Bot {
+    async fn call(&self, method: &str, body: &Value) -> Result<Value, String> {
+        let url = format!("https://api.telegram.org/bot{}/{method}", self.token);
+        let hide = |e: reqwest::Error| e.without_url().to_string();
+        let mut res: Value = self
+            .http
+            .post(url)
+            .json(body)
+            .send()
+            .await
+            .map_err(hide)?
+            .json()
+            .await
+            .map_err(hide)?;
+        if res["ok"] == true {
+            Ok(res["result"].take())
+        } else {
+            Err(res["description"]
+                .as_str()
+                .unwrap_or("telegram error")
+                .to_string())
+        }
+    }
+}
+
+/// Long-polls updates forever; a failed poll is retried after a pause.
+pub async fn run(token: String, agent: Arc<Agent>, allowed: Vec<String>, default_locale: String) {
+    let bot = Bot {
+        http: reqwest::Client::new(),
+        token,
+    };
+    let mut offset = 0;
+    info!("telegram polling");
+    loop {
+        let poll = json!({"offset": offset, "timeout": 50, "allowed_updates": ["message"]});
+        let updates = match bot.call("getUpdates", &poll).await {
+            Ok(v) => serde_json::from_value::<Vec<Update>>(v).map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        };
+        let updates = match updates {
+            Ok(u) => u,
+            Err(e) => {
+                warn!(error = %e, "telegram poll failed");
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            }
+        };
+        for update in updates {
+            offset = update.update_id + 1;
+            let Some(m) = update.message else { continue };
+            let Some(body) = answer(&agent, &m, &allowed, &default_locale).await else {
+                continue;
+            };
+            // ponytail: no 4096-char split or 429 retry; replies are short and traffic is one household.
+            if let Err(e) = bot.call("sendMessage", &body).await {
+                error!(chat = m.chat.id, error = %e, "telegram send failed");
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! Page templates (askama, auto-escaped) and the view models they render.
 
 use crate::i18n;
+use crate::store::contacts::Contacts;
 use crate::store::users::User;
 use askama::Template;
 use axum::http::StatusCode;
@@ -611,6 +612,7 @@ pub struct ProfilePage {
     pub tr: Tr,
     pub nav: Nav,
     pub user: User,
+    pub contacts: Contacts,
     /// i18n key of a status message.
     pub notice: Option<&'static str>,
     pub error: Option<&'static str>,
@@ -621,7 +623,7 @@ pub struct ProfilePage {
 pub struct AdminPage {
     pub tr: Tr,
     pub nav: Nav,
-    pub users: Vec<User>,
+    pub users: Vec<(User, Contacts)>,
     pub error: Option<&'static str>,
     /// What was typed in the new-user form, kept after an error.
     pub typed: super::admin::NewUserForm,

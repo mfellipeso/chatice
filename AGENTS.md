@@ -27,7 +27,8 @@ Layered; each layer depends only on the layers above it in this list.
 | Store | `src/store/` | SQLite persistence: migrations, whitelist-driven CRUD, the list query engine, reports, users, sessions, OAuth clients/codes/tokens. |
 | Application | `src/tools/` | The single operation registry: `specs()` (name, description, JSON schema) and `call(name, args)`. |
 | Adapters | `src/api/`, `src/mcp/`, `src/agent/`, `src/web/` | Thin translations of HTTP, MCP, LLM tool calls and web pages into `tools::call`. No business logic. |
-| Channels | `src/whatsapp/` | Message transport: receives chat messages, hands them to the agent, sends replies. |
+| Chat | `src/chat/` | The chat API every channel uses: decides whether a message is answered and gets the reply from the agent. |
+| Channels | `src/whatsapp/`, `src/telegram/` | Message transport only: receive messages, identify the sender, call `chat::respond`, send replies. |
 | Wiring | `src/main.rs` | Builds the pieces and starts them. |
 
 Rules:
@@ -55,7 +56,8 @@ Rules:
 - `tools::GUIDE` is the shared usage guide: the MCP server instructions and part of the agent's system prompt, so MCP clients and the WhatsApp agent work from the same context.
 - Long-term knowledge lives in notes (`notes.rs`, one markdown file per topic in `notes/`, tools `note_list` / `note_read` / `note_write`). The memory file (`memory.rs`, max 2000 chars, always in the system prompt) is a short index linking notes as `[[slug]]`; links to missing notes are rejected.
 - Before old turns are compacted away, a maintenance round (`prompt::MAINTAIN`, memory and note tools only) saves durable facts into notes and refactors the memory into a clean index.
-- Unregistered WhatsApp numbers get a fixed reply from code, never the LLM.
+- Unregistered senders get a fixed reply from code, never the LLM.
+- Each user has one phone per channel (`store/contacts.rs`); only phones confirmed with a 6-digit code identify a sender. WhatsApp codes are sent by the bot when the phone is saved; Telegram codes once the user shares their phone with the bot (contact button). Codes are typed on `/profile`.
 - Behaviour changes need an eval case in `src/agent/evals.rs` (expected tool calls, forbidden tools).
 
 ## Logging

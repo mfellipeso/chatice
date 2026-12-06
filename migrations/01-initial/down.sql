@@ -11,6 +11,7 @@ DROP INDEX conversation_chat;
 DROP TABLE conversation_summary;
 DROP TABLE conversation;
 DROP TABLE sessions;
+DROP TABLE contacts;
 DROP TABLE users;
 DROP INDEX shopping_lists_order;
 DROP INDEX shopping_items_list;

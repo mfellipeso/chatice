@@ -1,7 +1,7 @@
 use super::*;
 use crate::auth;
 use crate::store::users::{self, NewUser, User};
-use crate::store::{self, Db};
+use crate::store::{self, Db, contacts};
 use crate::tools;
 use crate::whatsapp::link::LinkState;
 use axum::body::{Body, to_bytes};
@@ -13,15 +13,19 @@ struct Ctx {
     app: Router,
     db: Db,
     link: Link,
+    /// What the WhatsApp bot was asked to send.
+    outbox: tokio::sync::mpsc::UnboundedReceiver<crate::whatsapp::Outgoing>,
 }
 
 fn ctx() -> Ctx {
     let db = store::open(":memory:").unwrap();
     let link = Link::default();
+    let (whatsapp_out, outbox) = tokio::sync::mpsc::unbounded_channel();
     let state = WebState {
         db: db.clone(),
         admin_hash: Some(Arc::new(auth::hash_password("admin-secret"))),
         link: link.clone(),
+        whatsapp_out,
         default_locale: "pt-BR".into(),
         public_url: "http://localhost:9070".into(),
     };
@@ -29,6 +33,7 @@ fn ctx() -> Ctx {
         app: router(state),
         db,
         link,
+        outbox,
     }
 }
 
@@ -117,12 +122,12 @@ fn seed_user(db: &Db, username: &str, password: &str, locale: &str) -> User {
         NewUser {
             username,
             display_name: "Ana",
-            phone: Some("5511987654321"),
             locale,
         },
     )
     .unwrap();
     users::set_password(&c, u.id, &auth::hash_password(password)).unwrap();
+    contacts::set(&c, u.id, contacts::WHATSAPP, "5511987654321").unwrap();
     u
 }
 
@@ -437,8 +442,8 @@ async fn shopping_pages_list_the_lists_and_show_one_list() {
 }
 
 #[tokio::test]
-async fn profile_updates_name_phone_and_language() {
-    let c = ctx();
+async fn profile_updates_name_phones_and_language() {
+    let mut c = ctx();
     let u = seed_user(&c.db, "ana", "pw", "pt-BR");
     let cookie = login(&c.app, "ana", "pw").await;
     let page = get(&c.app, "/profile", Some(&cookie)).await;
@@ -447,7 +452,7 @@ async fn profile_updates_name_phone_and_language() {
         &c.app,
         "/profile",
         Some(&cookie),
-        "display_name=Aninha&phone=%2B55+11+91234-5678&locale=en&pronouns=they",
+        "display_name=Aninha&whatsapp=%2B55+11+91234-5678&telegram=5511955554444&locale=en&pronouns=they",
     )
     .await;
     assert_eq!(res.location(), "/profile?saved=profile");
@@ -461,16 +466,61 @@ async fn profile_updates_name_phone_and_language() {
     let saved = users::get(&c.db.lock().unwrap(), u.id).unwrap().unwrap();
     assert_eq!(saved.display_name, "Aninha");
     assert_eq!(saved.pronouns.as_deref(), Some("they"));
+    assert_eq!(saved.locale, "en");
+    let page = get(&c.app, "/profile", Some(&cookie)).await.body;
     assert!(
-        get(&c.app, "/profile", Some(&cookie))
-            .await
-            .body
-            .contains(r#"<option value="they" selected>"#),
+        page.contains(r#"<option value="they" selected>"#),
         "the pronoun select shows the saved choice"
     );
+    assert!(page.contains("lang=\"en\""));
+    assert!(page.contains(r#"value="5511912345678""#) && page.contains(r#"value="5511955554444""#));
+
+    // The new WhatsApp phone got a code; Telegram's comes from the bot.
+    let sent = c.outbox.try_recv().expect("a code for WhatsApp");
+    assert_eq!(sent.phone, "5511912345678");
+    assert!(c.outbox.try_recv().is_err(), "one message only");
+    let code: String = sent.text.chars().filter(char::is_ascii_digit).collect();
+    assert_eq!(code.len(), 6, "{}", sent.text);
+    assert!(page.contains(r#"name="code""#), "asks for the code");
+
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let res = post(
+        &c.app,
+        "/profile/confirm",
+        Some(&cookie),
+        &format!("channel=whatsapp&code={wrong}"),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert!(res.body.contains(&crate::i18n::t("en", "profile.bad_code")));
+    let res = post(
+        &c.app,
+        "/profile/confirm",
+        Some(&cookie),
+        &format!("channel=whatsapp&code={code}"),
+    )
+    .await;
+    assert_eq!(res.location(), "/profile?saved=confirmed");
+    {
+        let db = c.db.lock().unwrap();
+        assert_eq!(
+            contacts::user(&db, contacts::WHATSAPP, "5511912345678").unwrap(),
+            Some(saved.clone())
+        );
+        let k = contacts::of(&db, u.id).unwrap();
+        assert!(k.whatsapp.unwrap().verified && !k.telegram.unwrap().verified);
+    }
+
+    let res = post(&c.app, "/profile/resend", Some(&cookie), "").await;
+    assert_eq!(res.location(), "/profile?saved=code_sent");
+    assert_eq!(c.outbox.try_recv().unwrap().phone, "5511912345678");
+
     for (bad, says) in [
-        ("display_name=+++&phone=&locale=en", "profile.name_required"),
-        ("display_name=Ana&phone=abc&locale=en", "admin.bad_phone"),
+        (
+            "display_name=+++&whatsapp=&locale=en",
+            "profile.name_required",
+        ),
+        ("display_name=Ana&whatsapp=abc&locale=en", "admin.bad_phone"),
     ] {
         let res = post(&c.app, "/profile", Some(&cookie), bad).await;
         assert_eq!(res.status, StatusCode::BAD_REQUEST, "{bad}");
@@ -479,20 +529,6 @@ async fn profile_updates_name_phone_and_language() {
             "{bad}: {says}"
         );
     }
-    let kept = users::get(&c.db.lock().unwrap(), u.id).unwrap().unwrap();
-    assert_eq!(
-        kept.phone.as_deref(),
-        Some("5511912345678"),
-        "a bad phone is not erased"
-    );
-    assert_eq!(saved.phone.as_deref(), Some("5511912345678"));
-    assert_eq!(saved.locale, "en");
-    assert!(
-        get(&c.app, "/profile", Some(&cookie))
-            .await
-            .body
-            .contains("lang=\"en\"")
-    );
 }
 
 #[tokio::test]
@@ -582,7 +618,7 @@ async fn cross_site_posts_are_forbidden() {
 
 #[tokio::test]
 async fn admin_logs_in_with_the_env_password_and_creates_users() {
-    let c = ctx();
+    let mut c = ctx();
     let page = get(&c.app, "/admin", None).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("name=\"password\""));
@@ -605,7 +641,7 @@ async fn admin_logs_in_with_the_env_password_and_creates_users() {
         &c.app,
         "/admin/users",
         Some(&admin),
-        "username=bob&display_name=Bob&phone=5511911112222&locale=en&pronouns=he&password=bob-pw-1&confirm=bob-pw-1",
+        "username=bob&display_name=Bob&whatsapp=5511911112222&telegram=&locale=en&pronouns=he&password=bob-pw-1&confirm=bob-pw-1",
     )
     .await;
     assert_eq!(created.status, StatusCode::SEE_OTHER);
@@ -616,16 +652,22 @@ async fn admin_logs_in_with_the_env_password_and_creates_users() {
             .contains("5511911112222")
     );
     login(&c.app, "bob", "bob-pw-1").await;
-    let bob = users::find_by_phone(&c.db.lock().unwrap(), "5511911112222")
+    let bob = users::credentials(&c.db.lock().unwrap(), "bob")
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .0;
     assert_eq!(bob.pronouns.as_deref(), Some("he"));
+    assert_eq!(
+        c.outbox.try_recv().unwrap().phone,
+        "5511911112222",
+        "the new user gets a code"
+    );
 
     let typo = post(
         &c.app,
         "/admin/users",
         Some(&admin),
-        "username=carl&display_name=Carl&phone=&locale=en&password=carl-pw-1&confirm=carl-pw-2",
+        "username=carl&display_name=Carl&whatsapp=&locale=en&password=carl-pw-1&confirm=carl-pw-2",
     )
     .await;
     assert_eq!(typo.status, StatusCode::BAD_REQUEST);
@@ -640,7 +682,7 @@ async fn admin_logs_in_with_the_env_password_and_creates_users() {
         &c.app,
         "/admin/users",
         Some(&admin),
-        "username=bob&display_name=B&phone=&locale=en&password=x1234567&confirm=x1234567",
+        "username=bob&display_name=B&whatsapp=&locale=en&password=x1234567&confirm=x1234567",
     )
     .await;
     assert_eq!(dup.status, StatusCode::BAD_REQUEST);
@@ -680,7 +722,7 @@ async fn admin_and_user_sessions_do_not_mix() {
             &c.app,
             "/admin/users",
             Some(&user),
-            "username=x&display_name=x&phone=&locale=en&password=x&confirm=x"
+            "username=x&display_name=x&whatsapp=&locale=en&password=x&confirm=x"
         )
         .await
         .status,
@@ -846,7 +888,10 @@ async fn ui_uses_the_system_fonts_without_a_font_cdn() {
     assert!(!page.body.contains("fonts.googleapis.com"));
     let css = get(&c.app, "/static/app.css", None).await;
     assert!(css.body.contains("--sans: -apple-system"));
-    assert!(!css.body.contains("--serif"), "one family: SF Pro everywhere");
+    assert!(
+        !css.body.contains("--serif"),
+        "one family: SF Pro everywhere"
+    );
 }
 
 #[tokio::test]
@@ -886,6 +931,7 @@ fn protected(c: &Ctx) -> Router {
         db: c.db.clone(),
         admin_hash: None,
         link: c.link.clone(),
+        whatsapp_out: tokio::sync::mpsc::unbounded_channel().0,
         default_locale: "pt-BR".into(),
         public_url: "http://localhost:9070".into(),
     };
@@ -1189,6 +1235,7 @@ async fn plain_http_on_a_non_local_host_uses_a_non_secure_cookie_that_still_work
         db: db.clone(),
         admin_hash: None,
         link: Link::default(),
+        whatsapp_out: tokio::sync::mpsc::unbounded_channel().0,
         default_locale: "pt-BR".into(),
         public_url: "http://workbox.example:9070".into(),
     });
@@ -1894,7 +1941,7 @@ async fn admin_form_keeps_what_was_typed_and_login_links_home() {
         &c.app,
         "/admin/users",
         Some(&admin),
-        "username=ana&display_name=Ana+Two&phone=5511900001111&locale=en&pronouns=she&password=x1234567&confirm=x1234567",
+        "username=ana&display_name=Ana+Two&whatsapp=5511900001111&locale=en&pronouns=she&password=x1234567&confirm=x1234567",
     )
     .await;
     assert_eq!(dup.status, StatusCode::BAD_REQUEST);

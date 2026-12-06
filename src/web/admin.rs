@@ -7,6 +7,7 @@ use super::pages::{
 };
 use super::session;
 use super::views::{AdminPage, Tr, WhatsappPage, render};
+use crate::store::contacts;
 use crate::store::sessions::Subject;
 use crate::store::users::{self, NewUser};
 use crate::whatsapp::link::LinkState;
@@ -37,7 +38,14 @@ fn admin_page(
     error: Option<&'static str>,
     typed: NewUserForm,
 ) -> Response {
-    let users = state.with_db(users::list).unwrap_or_default();
+    let users = state
+        .with_db(|c| {
+            users::list(c)?
+                .into_iter()
+                .map(|u| contacts::of(c, u.id).map(|k| (u, k)))
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .unwrap_or_default();
     let page = AdminPage {
         tr: Tr::new(&guest_locale(state, headers)),
         nav: "admin",
@@ -108,7 +116,10 @@ pub async fn logout(State(state): State<WebState>, headers: HeaderMap) -> Respon
 pub struct NewUserForm {
     pub username: String,
     pub display_name: String,
-    pub phone: String,
+    #[serde(default)]
+    pub whatsapp: String,
+    #[serde(default)]
+    pub telegram: String,
     pub locale: String,
     #[serde(default)]
     pub pronouns: String,
@@ -151,10 +162,10 @@ pub async fn create_user(
             NewUser {
                 username: &f.username,
                 display_name: &f.display_name,
-                phone: Some(&f.phone),
                 locale: &f.locale,
             },
         )?;
+        super::pages::save_contacts(&state, &c, &user, &f.whatsapp, &f.telegram)?;
         users::set_password(&c, user.id, &hash).map_err(|e| e.to_string())?;
         users::set_pronouns(&c, user.id, &f.pronouns)?;
         Ok(user)

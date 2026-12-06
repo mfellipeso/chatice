@@ -101,9 +101,9 @@ mod tests {
 
     #[test]
     fn translates_and_falls_back() {
-        assert!(t("pt-BR", "whatsapp.unregistered").contains("cadastrado"));
-        assert!(t("en", "whatsapp.unregistered").contains("not registered"));
-        assert!(t("fr", "whatsapp.unregistered").contains("not registered"));
+        assert!(t("pt-BR", "chat.unregistered").contains("cadastrado"));
+        assert!(t("en", "chat.unregistered").contains("not registered"));
+        assert!(t("fr", "chat.unregistered").contains("not registered"));
         assert_eq!(t("en", "missing.key"), "missing.key");
     }
 

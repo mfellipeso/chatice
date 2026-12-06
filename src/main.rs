@@ -1,12 +1,14 @@
 mod agent;
 mod api;
 mod auth;
+mod chat;
 mod config;
 mod domain;
 mod i18n;
 mod logging;
 mod mcp;
 mod store;
+mod telegram;
 mod tools;
 mod web;
 mod whatsapp;
@@ -76,7 +78,19 @@ async fn main() -> Result<(), String> {
         return Ok(());
     }
 
+    if let Some(token) = cfg.telegram_token.clone() {
+        let (agent, allowed) = (agent.clone(), cfg.allowed_chats.clone());
+        tokio::spawn(telegram::run(
+            token,
+            agent,
+            allowed,
+            cfg.default_locale.clone(),
+        ));
+    }
     let link = whatsapp::link::Link::default();
+    let connected = whatsapp::Connected::default();
+    let (whatsapp_out, outbox) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(whatsapp::deliver(outbox, connected.clone()));
     let web = web::WebState {
         db: db.clone(),
         admin_hash: cfg
@@ -84,6 +98,7 @@ async fn main() -> Result<(), String> {
             .as_deref()
             .map(|p| Arc::new(auth::hash_password(p))),
         link: link.clone(),
+        whatsapp_out,
         default_locale: cfg.default_locale.clone(),
         public_url: cfg.public_url.clone(),
     };
@@ -105,7 +120,7 @@ async fn main() -> Result<(), String> {
     // The bot stops when its QR codes expire unpaired or the device is logged out; restart it
     // (fresh QR on /admin/whatsapp) instead of taking the web server down with it.
     loop {
-        if let Err(e) = whatsapp::run(&cfg, agent.clone(), link.clone()).await {
+        if let Err(e) = whatsapp::run(&cfg, agent.clone(), link.clone(), connected.clone()).await {
             error!(error = %e, "whatsapp failed");
         }
         link.set(whatsapp::link::LinkState::Starting);

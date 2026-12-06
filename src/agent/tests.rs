@@ -14,7 +14,7 @@ struct Fake {
 }
 
 /// Starts a fake Ollama server; `script` maps a request body to the assistant message.
-async fn fake(
+pub(crate) async fn fake(
     script: impl Fn(&Value) -> Value + Send + Sync + 'static,
 ) -> (String, Arc<Mutex<Vec<Value>>>) {
     let f = Fake {
@@ -42,7 +42,7 @@ async fn fake(
 
 static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn agent(url: String) -> Agent {
+pub(crate) fn agent(url: String) -> Agent {
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let memory = std::env::temp_dir().join(format!("chatice-agent-{}-{n}.md", std::process::id()));
     let _ = std::fs::remove_file(&memory);
