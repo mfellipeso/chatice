@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="static/logo.svg" width="220" alt="chatice: a lucky cat in sunglasses holding a coin">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/logo-dark.svg">
+    <img src=".github/logo-light.svg" width="220" alt="chatice: a lucky cat in sunglasses holding a coin">
+  </picture>
 </p>
 
 <h1 align="center"><b>chat</b>ice</h1>
