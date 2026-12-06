@@ -1,0 +1,30 @@
+{% import "ui.html" as ui %}
+{% if lists.is_empty() %}
+<p class="dim empty">└ {{ tr.t("shopping.none") }}</p>
+{% else %}
+<div class="table-wrap">
+<table class="rows">
+  <thead>
+    <tr>
+      <th scope="col"><span class="sr-only">{{ tr.t("shopping.done") }}</span></th>
+      <th scope="col">{{ tr.t("shopping.date") }}</th>
+      <th scope="col">{{ tr.t("shopping.name") }}</th>
+      <th scope="col" class="num">{{ tr.t("shopping.progress") }}</th>
+      <th scope="col" class="num">{{ tr.t("shopping.total") }}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for l in lists %}
+    {% let url = "/shopping/{}"|format(l.id) %}
+    <tr{% if l.done %} class="done"{% endif %} data-url="{{ url }}">
+      <td class="check-cell">{% let label = "{}: {}"|format(tr.t("shopping.done"), l.name.as_deref().unwrap_or("")) %}{% call ui::check(url, "done", !l.done, l.done, label) %}{% endcall %}</td>
+      <td><span class="ink">{{ tr.date(l.date) }}</span></td>
+      <th scope="row"><span class="name-cell">{% call ui::cell("name", tr.t("shopping.name"), tr.t("shopping.untitled"), "", l.name.as_deref().unwrap_or(""), "ink") %}{% endcall %}{% call ui::open(tr, url) %}{% endcall %}</span></th>
+      <td class="num"><span class="ink">{{ l.bought }}/{{ l.items }}</span></td>
+      <td class="num"><span class="ink">{{ tr.money(l.total) }}</span></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}

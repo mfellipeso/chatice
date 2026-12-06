@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% import "ui.html" as ui %}
+{% block title %}{{ tr.t("balance.title") }} · {{ tr.t("app.title") }}{% endblock %}
+{% block content %}
+<section class="hero split">
+  <div>
+    <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><span aria-current="page">{{ tr.t("balance.title") }}</span></nav>
+    <h1 class="display">{{ tr.money(balance.balance) }}</h1>
+  </div>
+  <div class="hero-side">
+    <dl class="totals">
+      <div><dt>{{ tr.t("balance.received") }}</dt><dd class="ok">{{ tr.money(balance.money_in) }}</dd></div>
+      <div><dt>{{ tr.t("balance.to_receive") }}</dt><dd>{{ tr.money(balance.to_receive) }}</dd></div>
+      <div><dt>{{ tr.t("balance.spent") }}</dt><dd class="warn">{{ tr.money(balance.spent) }}</dd></div>
+    </dl>
+  </div>
+</section>
+<section class="block">
+  <section class="pane" aria-labelledby="incomes-title">
+    <h2 class="pane-title" id="incomes-title">{{ tr.t("balance.incomes") }} <span class="dim">{{ incomes.len() }}</span></h2>
+    <div class="pane-toolbar">
+      {% call ui::month(tr, month, "", "") %}{% endcall %}
+      <span data-add-row="new-income-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
+    </div>
+    <div class="table-wrap">
+    <table class="rows" data-currency-locale="{{ tr.locale }}">
+      <thead>
+        <tr>
+          <th scope="col">{{ tr.t("balance.name") }}</th>
+          <th scope="col">{{ tr.t("balance.person") }}</th>
+          <th scope="col" class="num">{{ tr.t("balance.pay_day") }}</th>
+          <th scope="col" class="num">{{ tr.t("balance.amount") }}</th>
+          <th scope="col">{{ tr.t("balance.this_month") }}</th>
+          <th scope="col"><span class="sr-only">{{ tr.t("ui.actions") }}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for i in incomes %}
+        {% let url = "/balance/incomes/{}"|format(i.id) %}
+        <tr{% if i.paid %} class="done"{% endif %} data-url="{{ url }}">
+          <td>{% call ui::cell("name", tr.t("balance.name"), tr.t("balance.name"), "", i.name, "") %}{% endcall %}</td>
+          <td>{% let cur = i.person.as_deref().unwrap_or("") %}{% call ui::person_select(tr, url, cur, people, self.known(cur)) %}{% endcall %}</td>
+          <td class="num">{% if let Some(d) = i.pay_day %}{% call ui::cell("pay_day", tr.t("balance.pay_day"), "—", "", d, "") %}{% endcall %}{% else %}{% call ui::cell("pay_day", tr.t("balance.pay_day"), "—", "", "", "") %}{% endcall %}{% endif %}</td>
+          <td class="num">{% call ui::cell("amount", tr.t("balance.amount"), "—", tr.decimal(i.amount), tr.money(i.amount), "money") %}{% endcall %}</td>
+          <td class="check-cell">{% let pay = "/balance/incomes/{}/months/{}"|format(i.id, month) %}{% let label = "{}: {}"|format(tr.t("balance.paid"), i.name) %}{% call ui::check(pay, "paid", !i.paid, i.paid, label) %}{% endcall %}</td>
+          <td class="row-actions">{% let del = "{}: {}"|format(tr.t("ui.delete"), i.name) %}{% call ui::delete(url, del, "", "") %}{% endcall %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <button type="button" class="add-row" data-add-row="new-income-row">{% call ui::icon("plus") %}{% endcall %}{{ tr.t("balance.new_income") }}</button>
+    <template id="new-income-row">
+      <tr data-create="/balance/incomes" data-key="name">
+        <td>{% call ui::cell("name", tr.t("balance.name"), tr.t("balance.name"), "", "", "") %}{% endcall %}</td>
+        <td>{% call ui::person_select(tr, "", me.as_str(), people, true) %}{% endcall %}</td>
+        <td class="num">{% call ui::cell("pay_day", tr.t("balance.pay_day"), "—", "", "", "") %}{% endcall %}</td>
+        <td class="num">{% call ui::cell("amount", tr.t("balance.amount"), "—", "", "", "money") %}{% endcall %}</td>
+        <td class="check-cell" data-suffix="/months/{{ month }}">{% call ui::check("", "paid", true, false, tr.t("balance.paid")) %}{% endcall %}</td>
+        <td class="row-actions">{% call ui::delete("", tr.t("ui.delete"), "", "") %}{% endcall %}</td>
+      </tr>
+    </template>
+  </section>
+</section>
+<section class="block">
+  <section class="pane" aria-labelledby="deposits-title">
+    <h2 class="pane-title" id="deposits-title">{{ tr.t("balance.deposits") }} · {{ tr.month(month) }} <span class="dim">{{ deposits.len() }}</span></h2>
+    <div class="pane-toolbar">
+      <span data-add-row="new-deposit-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
+    </div>
+    <div class="table-wrap">
+    <table class="rows" data-currency-locale="{{ tr.locale }}">
+      <thead>
+        <tr>
+          <th scope="col">{{ tr.t("balance.description") }}</th>
+          <th scope="col">{{ tr.t("balance.person") }}</th>
+          <th scope="col">{{ tr.t("balance.date") }}</th>
+          <th scope="col" class="num">{{ tr.t("balance.amount") }}</th>
+          <th scope="col"><span class="sr-only">{{ tr.t("ui.actions") }}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in deposits %}
+        {% let url = "/balance/deposits/{}"|format(d.id) %}
+        <tr data-url="{{ url }}">
+          <td>{% call ui::cell("description", tr.t("balance.description"), tr.t("balance.description"), "", d.description, "") %}{% endcall %}</td>
+          <td>{% let cur = d.person.as_deref().unwrap_or("") %}{% call ui::person_select(tr, url, cur, people, self.known(cur)) %}{% endcall %}</td>
+          <td class="dim">{% call ui::cell("date", tr.t("balance.date"), "—", "", tr.date(d.date), "") %}{% endcall %}</td>
+          <td class="num">{% call ui::cell("amount", tr.t("balance.amount"), "—", tr.decimal(d.amount), tr.money(d.amount), "money") %}{% endcall %}</td>
+          <td class="row-actions">{% let del = "{}: {}"|format(tr.t("ui.delete"), d.description) %}{% call ui::delete(url, del, "", "") %}{% endcall %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <button type="button" class="add-row" data-add-row="new-deposit-row">{% call ui::icon("plus") %}{% endcall %}{{ tr.t("balance.new_deposit") }}</button>
+    <template id="new-deposit-row">
+      <tr data-create="/balance/deposits" data-key="description amount">
+        <td>{% call ui::cell("description", tr.t("balance.description"), tr.t("balance.description"), "", "", "") %}{% endcall %}</td>
+        <td>{% call ui::person_select(tr, "", me.as_str(), people, true) %}{% endcall %}</td>
+        <td class="dim">{% call ui::cell("date", tr.t("balance.date"), tr.t("cards.today"), "", "", "") %}{% endcall %}</td>
+        <td class="num">{% call ui::cell("amount", tr.t("balance.amount"), "—", "", "", "money") %}{% endcall %}</td>
+        <td class="row-actions">{% call ui::delete("", tr.t("ui.delete"), "", "") %}{% endcall %}</td>
+      </tr>
+    </template>
+  </section>
+</section>
+{% endblock %}

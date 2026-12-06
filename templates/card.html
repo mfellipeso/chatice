@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% import "ui.html" as ui %}
+{% block title %}{{ card.name }} · {{ tr.t("app.title") }}{% endblock %}
+{% block content %}
+<section class="hero split" data-url="/cards/{{ card.id }}">
+  <div>
+    <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><a href="/cards">{{ tr.t("cards.title") }}</a><span aria-current="page">{% if let Some(l) = card.last4 %}•••• {{ l }}{% else %}{{ card.name }}{% endif %}</span></nav>
+    <h1 class="display">{% call ui::cell("name", tr.t("cards.name"), tr.t("cards.name"), "", card.name, "") %}{% endcall %}</h1>
+    <div class="list-actions">
+      <span class="small-link">{% if let Some(d) = card.closing_day %}{{ tr.t("cards.closing_day") }} {{ d }}{% endif %}{% if let Some(d) = card.due_day %} · {{ tr.t("cards.due_day") }} {{ d }}{% endif %}{% if let Some(l) = card.credit_limit %} · {{ tr.t("cards.limit") }} {{ tr.money(l) }}{% endif %}</span>
+      {% let card_url = "/cards/{}"|format(card.id) %}
+      {% call ui::delete(card_url, tr.t("cards.delete_card"), tr.t("cards.confirm_delete"), "/cards") %}{% endcall %}
+    </div>
+  </div>
+  <div class="hero-side">
+    <dl class="totals">
+      <div><dt>{{ tr.t("cards.bill") }}</dt><dd>{{ tr.money(card.bill) }}</dd></div>
+      <div><dt>{{ tr.t("cards.used") }}</dt><dd>{{ tr.money(card.used) }}</dd></div>
+      {% if let Some(a) = card.available %}<div><dt>{{ tr.t("cards.available") }}</dt><dd class="{% if *a < 0.0 %}warn{% else %}ok{% endif %}">{{ tr.money(a) }}</dd></div>{% endif %}
+    </dl>
+  </div>
+</section>
+<section class="block">
+  <section class="pane" aria-labelledby="charges-title">
+    <h2 class="pane-title" id="charges-title">{{ tr.t("cards.charges") }} <span class="dim">{{ charges.len() }}</span></h2>
+    <div class="pane-toolbar">
+      {% call ui::month(tr, month, q, "") %}{% endcall %}
+      {% call ui::search(tr, q, "", month) %}{% endcall %}
+      <span data-add-row="new-charge-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
+    </div>
+    <div class="table-wrap">
+    <table class="rows" data-currency-locale="{{ tr.locale }}">
+      <thead>
+        <tr>
+          <th scope="col">{{ tr.t("cards.description") }}</th>
+          <th scope="col">{{ tr.t("cards.date") }}</th>
+          <th scope="col" class="num">{{ tr.t("cards.amount") }}</th>
+          <th scope="col" class="num">{{ tr.t("cards.installments") }}</th>
+          <th scope="col" class="num">{{ tr.t("cards.installment") }}</th>
+          <th scope="col"><span class="sr-only">{{ tr.t("ui.actions") }}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ch in charges %}
+        {% let url = "/cards/{}/charges/{}"|format(card.id, ch.id) %}
+        <tr{% if ch.installment > ch.installments %} class="done"{% endif %} data-url="{{ url }}">
+          <td>{% call ui::cell("description", tr.t("cards.description"), tr.t("cards.description"), "", ch.description, "ink") %}{% endcall %}</td>
+          <td class="dim">{% call ui::cell("date", tr.t("cards.date"), "—", "", tr.date(ch.date), "") %}{% endcall %}</td>
+          <td class="num">{% call ui::cell("amount", tr.t("cards.amount"), "—", tr.decimal(ch.amount), tr.money(ch.amount), "money") %}{% endcall %}</td>
+          <td class="num">{% call ui::cell("installments", tr.t("cards.installments"), "1", "", ch.installments, "") %}{% endcall %}</td>
+          <td class="num dim">{% if ch.installment > ch.installments %}{{ tr.t("cards.paid_off") }}{% else if ch.installment == 0 %}{{ tr.t("cards.next_bill") }}{% else if ch.installment < 0 %}{{ tr.t("cards.first_bill") }}: {{ tr.month(ch.first_bill) }}{% else %}{{ ch.installment }}/{{ ch.installments }} · {{ tr.money(ch.installment_amount) }}{% endif %}</td>
+          <td class="row-actions">{% let del = "{}: {}"|format(tr.t("ui.delete"), ch.description) %}{% call ui::delete(url, del, "", "") %}{% endcall %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <button type="button" class="add-row" data-add-row="new-charge-row">{% call ui::icon("plus") %}{% endcall %}{{ tr.t("cards.new_charge") }}</button>
+    <template id="new-charge-row">
+      <tr data-create="/cards/{{ card.id }}/charges" data-key="description amount">
+        <td>{% call ui::cell("description", tr.t("cards.description"), tr.t("cards.description"), "", "", "ink") %}{% endcall %}</td>
+        <td class="dim">{% call ui::cell("date", tr.t("cards.date"), tr.t("cards.today"), "", "", "") %}{% endcall %}</td>
+        <td class="num">{% call ui::cell("amount", tr.t("cards.amount"), "—", "", "", "money") %}{% endcall %}</td>
+        <td class="num">{% call ui::cell("installments", tr.t("cards.installments"), "1", "", "", "") %}{% endcall %}</td>
+        <td class="num dim">—</td>
+        <td class="row-actions">{% call ui::delete("", tr.t("ui.delete"), "", "") %}{% endcall %}</td>
+      </tr>
+    </template>
+  </section>
+</section>
+{% endblock %}

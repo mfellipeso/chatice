@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "ui.html" as ui %}
+{% block title %}{{ tr.t("cards.title") }} · {{ tr.t("app.title") }}{% endblock %}
+{% block content %}
+<section class="hero">
+  <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><span aria-current="page">{{ tr.t("cards.title") }}</span></nav>
+  <h1 class="display">{{ tr.t("cards.title") }}</h1>
+</section>
+<section class="block">
+  <section class="pane" aria-labelledby="cards-title">
+    <h2 class="pane-title" id="cards-title">{{ tr.t("cards.all") }} <span class="dim">{{ cards.len() }}</span></h2>
+    <div class="pane-toolbar">
+      {% call ui::search(tr, q, "", "") %}{% endcall %}
+      <span data-add-row="new-card-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
+    </div>
+    <div class="table-wrap">
+    <table class="rows" data-currency-locale="{{ tr.locale }}">
+      <thead>
+        <tr>
+          <th scope="col">{{ tr.t("cards.name") }}</th>
+          <th scope="col">{{ tr.t("cards.last4") }}</th>
+          <th scope="col" class="num">{{ tr.t("cards.closing_day") }}</th>
+          <th scope="col" class="num">{{ tr.t("cards.due_day") }}</th>
+          <th scope="col" class="num">{{ tr.t("cards.limit") }}</th>
+          <th scope="col" class="num">{{ tr.t("cards.bill") }}</th>
+          <th scope="col" class="num">{{ tr.t("cards.available") }}</th>
+          <th scope="col"><span class="sr-only">{{ tr.t("ui.actions") }}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for k in cards %}
+        {% let url = "/cards/{}"|format(k.id) %}
+        <tr data-url="{{ url }}">
+          <th scope="row"><span class="name-cell">{% call ui::cell("name", tr.t("cards.name"), tr.t("cards.name"), "", k.name, "") %}{% endcall %}{% call ui::open(tr, url) %}{% endcall %}</span></th>
+          <td class="dim">{% call ui::cell("last4", tr.t("cards.last4"), "····", "", k.last4.as_deref().unwrap_or(""), "") %}{% endcall %}</td>
+          <td class="num">{% if let Some(d) = k.closing_day %}{% call ui::cell("closing_day", tr.t("cards.closing_day"), "—", "", d, "") %}{% endcall %}{% else %}{% call ui::cell("closing_day", tr.t("cards.closing_day"), "—", "", "", "") %}{% endcall %}{% endif %}</td>
+          <td class="num">{% if let Some(d) = k.due_day %}{% call ui::cell("due_day", tr.t("cards.due_day"), "—", "", d, "") %}{% endcall %}{% else %}{% call ui::cell("due_day", tr.t("cards.due_day"), "—", "", "", "") %}{% endcall %}{% endif %}</td>
+          <td class="num">{% if let Some(l) = k.credit_limit %}{% call ui::cell("credit_limit", tr.t("cards.limit"), "—", tr.decimal(l), tr.money(l), "money") %}{% endcall %}{% else %}{% call ui::cell("credit_limit", tr.t("cards.limit"), "—", "", "", "money") %}{% endcall %}{% endif %}</td>
+          <td class="num">{{ tr.money(k.bill) }}</td>
+          <td class="num">{% if let Some(a) = k.available %}{{ tr.money(a) }}{% else %}<span class="dim">—</span>{% endif %}</td>
+          <td class="row-actions">{% let del = "{}: {}"|format(tr.t("ui.delete"), k.name) %}{% call ui::delete(url, del, tr.t("cards.confirm_delete"), "") %}{% endcall %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <button type="button" class="add-row" data-add-row="new-card-row">{% call ui::icon("plus") %}{% endcall %}{{ tr.t("cards.new_card") }}</button>
+    <template id="new-card-row">
+      <tr data-create="/cards" data-key="name">
+        <th scope="row"><span class="name-cell">{% call ui::cell("name", tr.t("cards.name"), tr.t("cards.name"), "", "", "") %}{% endcall %}{% call ui::open(tr, "") %}{% endcall %}</span></th>
+        <td class="dim">{% call ui::cell("last4", tr.t("cards.last4"), "····", "", "", "") %}{% endcall %}</td>
+        <td class="num">{% call ui::cell("closing_day", tr.t("cards.closing_day"), "—", "", "", "") %}{% endcall %}</td>
+        <td class="num">{% call ui::cell("due_day", tr.t("cards.due_day"), "—", "", "", "") %}{% endcall %}</td>
+        <td class="num">{% call ui::cell("credit_limit", tr.t("cards.limit"), "—", "", "", "money") %}{% endcall %}</td>
+        <td class="num dim">—</td>
+        <td class="num dim">—</td>
+        <td class="row-actions">{% call ui::delete("", tr.t("ui.delete"), tr.t("cards.confirm_delete"), "") %}{% endcall %}</td>
+      </tr>
+    </template>
+  </section>
+</section>
+{% endblock %}

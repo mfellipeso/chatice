@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% import "ui.html" as ui %}
+{% block content %}
+<section class="hero month-hero">
+  <div>
+    <p class="eyebrow">{{ month_name }}{% if let Some(d) = ov.today %} · {{ tr.t("home.today_is") }} {{ d }}{% endif %}</p>
+    <h1 class="display"><em{% if ov.spare < 0.0 %} class="short"{% endif %}>{{ tr.money(ov.spare) }}</em></h1>
+    <p class="lead-serif">{% if ov.spare < 0.0 %}{{ tr.t("home.short_lead") }}{% else %}{{ tr.t("home.spare_lead") }}{% endif %}</p>
+  </div>
+  <div class="month-side">
+    <nav class="month-nav" aria-label="{{ tr.t("home.month") }}">
+      <a href="/?month={{ prev }}" aria-label="{{ tr.t("home.prev") }}">{% call ui::icon("left") %}{% endcall %}</a>
+      <span>{{ month_name }}</span>
+      <a href="/?month={{ next }}" aria-label="{{ tr.t("home.next") }}">{% call ui::icon("right") %}{% endcall %}</a>
+    </nav>
+    <dl class="figures">
+      <div><dt>{{ tr.t("home.money_in") }}</dt><dd class="in">{{ tr.money(ov.income.money_in) }}</dd></div>
+      <div><dt>{{ tr.t("home.received") }}</dt><dd>{{ tr.money(ov.income.received) }}</dd></div>
+      <div><dt>{{ tr.t("home.money_out") }}</dt><dd class="out">{{ tr.money(ov.out.total) }}</dd></div>
+      <div><dt>{{ tr.t("home.left_to_pay") }}</dt><dd>{{ tr.money(ov.left_to_pay()) }}</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="block">
+  <section class="pane" aria-labelledby="flow-title">
+    <h2 class="pane-title" id="flow-title">{{ tr.t("home.flow") }}</h2>
+    <div class="flow" role="img" aria-label="{{ tr.t("home.flow") }}">
+      {% for s in ov.flow() %}<span class="{{ s.class }}" style="width: {{ s.width }}%" title="{{ tr.t(s.key) }}: {{ tr.money(s.value) }}"></span>{% endfor %}
+    </div>
+    <ul class="flow-legend">
+      {% for s in ov.flow() %}
+      <li><span class="key"><i class="{{ s.class }}"></i>{{ tr.t(s.key) }}</span><span class="v">{{ tr.money(s.value) }}</span><span class="dim">{{ tr.percent(s.share) }} {{ tr.t("home.of_income") }}</span></li>
+      {% endfor %}
+    </ul>
+  </section>
+</section>
+
+<nav class="stats" aria-label="{{ tr.t("home.panel") }}">
+  <a class="stat" href="/shopping"><span class="label">{% call ui::icon("cart") %}{% endcall %}{{ tr.t("home.market") }}</span><span class="value">{{ missing }}</span><span class="sub">{{ tr.t("home.items_missing") }} · {{ tr.t("home.lists_open") }} {{ lists.len() }}</span></a>
+  <a class="stat" href="/cards"><span class="label">{% call ui::icon("card") %}{% endcall %}{{ tr.t("home.cards") }}</span><span class="value">{{ tr.money(ov.out.cards) }}</span><span class="sub">{{ ov.cards.len() }} {{ tr.t("home.cards_n") }}</span></a>
+  <a class="stat" href="/transactions?status=bill&amp;month={{ ov.month }}"><span class="label">{% call ui::icon("bill") %}{% endcall %}{{ tr.t("home.bills") }}</span><span class="value">{{ tr.money(ov.due("bill")) }}</span><span class="sub{% if ov.count("bill", "late") > 0 %} late{% endif %}">{% if ov.count("bill", "late") > 0 %}{% call ui::icon("alert") %}{% endcall %}{{ tr.t("home.late_n") }} {{ ov.count("bill", "late") }}{% else %}{{ tr.t("home.to_pay") }}{% endif %}</span></a>
+  <a class="stat" href="/fixed?month={{ ov.month }}"><span class="label">{% call ui::icon("repeat") %}{% endcall %}{{ tr.t("home.fixed") }}</span><span class="value">{{ tr.money(ov.due("fixed")) }}</span><span class="sub">{{ ov.count("fixed", "paid") }} {{ tr.t("home.of") }} {{ ov.total("fixed") }} {{ tr.t("home.paid_n") }}</span></a>
+</nav>
+
+<section class="block">
+  <div class="panes two">
+    <section class="pane" aria-labelledby="hist-title">
+      <h2 class="pane-title" id="hist-title">{{ tr.t("home.history") }}</h2>
+      <p class="chart-legend"><span><i class="in"></i>{{ tr.t("home.in") }}</span><span><i class="out"></i>{{ tr.t("home.out") }}</span></p>
+      <div class="history" role="img" aria-label="{{ tr.t("home.history") }}">
+        {% for h in ov.history %}
+        <div class="h-col{% if loop.last %} now{% endif %}">
+          <div class="pair">
+            <span class="in" style="height: {{ ov.height(h.money_in) }}%" title="{{ h.month }} · {{ tr.t("home.in") }} {{ tr.money(h.money_in) }}"></span>
+            <span class="out{% if h.money_out > h.money_in %} over{% endif %}" style="height: {{ ov.height(h.money_out) }}%" title="{{ h.month }} · {{ tr.t("home.out") }} {{ tr.money(h.money_out) }}"></span>
+          </div>
+          <span class="m">{{ self.short(h.month.as_str()) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="pane" aria-labelledby="cat-title">
+      <h2 class="pane-title" id="cat-title">{{ tr.t("home.by_category") }}</h2>
+      {% if report.by_category.is_empty() %}
+      <p class="dim empty">└ {{ tr.t("home.no_expenses") }}</p>
+      {% else %}
+      <ul class="bars">
+        {% for c in report.by_category %}
+        <li title="{{ c.category }}: {{ tr.money(c.total) }}">
+          <span class="name">{% if c.category == "-" %}{{ tr.t("home.no_category") }}{% else %}{{ c.category }}{% endif %}</span>
+          <span class="bar" aria-hidden="true"><span style="width: {{ "{:.1}"|format(c.total / report.total * 100.0) }}%"></span></span>
+          <span class="num">{{ tr.money(c.total) }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    <section class="pane" aria-labelledby="agenda-title">
+      <h2 class="pane-title" id="agenda-title">{{ tr.t("home.agenda") }}</h2>
+      {% if ov.agenda.is_empty() %}
+      <p class="dim empty">└ {{ tr.t("home.nothing_due") }}</p>
+      {% else %}
+      <div class="strip" aria-hidden="true">
+        {% if let Some(l) = ov.today_left() %}<span class="past" style="width: {{ l }}%"></span><span class="today" style="left: {{ l }}%">{{ tr.t("home.today") }}</span>{% endif %}
+        {% for d in ov.agenda %}<span class="dot {{ d.status }}" style="left: {{ d.left() }}%" title="{{ d.day }} · {{ d.name }} {{ tr.money(d.amount) }}"></span>{% endfor %}
+      </div>
+      <table class="agenda">
+        <tbody>
+          {% for d in ov.agenda %}
+          <tr class="{{ d.status }}{% if d.done() %} done{% endif %}">
+            <td class="day">{{ "{:02}"|format(d.day) }}</td>
+            <th scope="row"><span class="what">{% call ui::icon(d.icon()) %}{% endcall %}{{ d.name }}</span></th>
+            <td class="num{% if d.kind == "income" %} in{% endif %}">{% if d.kind == "income" %}+ {% endif %}{{ tr.money(d.amount) }}</td>
+            <td class="check-cell">{% let pay = d.pay_url(ov.month.as_str()) %}{% if !pay.is_empty() %}{% call ui::check(pay, "paid", !d.done(), d.done(), tr.t(d.status_key().as_str())) %}{% endcall %}{% endif %}</td>
+            <td class="state">{% if d.status == "late" %}{% call ui::icon("alert") %}{% endcall %}{% else if d.done() %}{% call ui::icon("check") %}{% endcall %}{% endif %}{{ tr.t(d.status_key().as_str()) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </section>
+
+    <section class="pane" aria-labelledby="cards-title">
+      <h2 class="pane-title" id="cards-title">{{ tr.t("home.cards") }}</h2>
+      {% if ov.cards.is_empty() %}
+      <p class="dim empty">└ {{ tr.t("cards.empty") }}</p>
+      {% else %}
+      <ul class="meters">
+        {% for c in ov.cards %}
+        <li>
+          <p class="head"><strong>{{ c.name }}</strong>{% if let Some(l) = c.last4 %}<span class="dim">•••• {{ l }}</span>{% endif %}<span class="bill">{{ tr.t("home.bill") }} {{ tr.money(c.bill) }}</span></p>
+          {% if let Some(limit) = c.limit %}
+          <span class="meter" title="{{ tr.money(c.used) }} / {{ tr.money(limit) }}"><span style="width: {{ "{:.1}"|format(c.used_pct() * 100.0) }}%"></span></span>
+          <p class="line"><span>{{ tr.t("home.used") }} {{ tr.money(c.used) }} · {{ tr.percent(c.used_pct()) }} {{ tr.t("home.of_limit") }}</span>{% if let Some(d) = c.due_day %}<span>{{ tr.t("home.due_day") }} {{ d }}</span>{% endif %}</p>
+          {% else %}
+          <p class="line"><span>{{ tr.t("home.used") }} {{ tr.money(c.used) }}</span>{% if let Some(d) = c.closing_day %}<span>{{ tr.t("home.closes") }} {{ d }}</span>{% endif %}</p>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    <section class="pane pot" aria-labelledby="pot-title">
+      <h2 class="pane-title" id="pot-title"><a href="/pots">{{ tr.t("pots.title") }} →</a></h2>
+      {% if ov.pots.is_empty() %}
+      <p class="dim empty">└ {{ tr.t("pots.empty") }} <a href="/pots">{{ tr.t("pots.create") }} →</a></p>
+      {% else %}
+      <ul class="meters">
+        {% for p in ov.pots %}
+        <li>
+          <p class="head"><strong>{% call ui::icon("pot") %}{% endcall %} {{ p.name }}</strong><span class="bill">{{ tr.money(p.balance) }}</span></p>
+          {% if let Some(t) = p.target %}
+          <span class="meter save"><span style="width: {{ "{:.1}"|format(p.progress() * 100.0) }}%"></span></span>
+          <p class="line"><span>{{ tr.percent(p.progress()) }} {{ tr.t("pots.of_goal") }} {{ tr.money(t) }}</span></p>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+  </div>
+</section>
+
+<section class="block">
+  <p class="section-head"><span>{{ tr.t("home.shopping") }}</span><a href="/shopping">{{ tr.t("shopping.see_all") }} →</a></p>
+  <section class="pane" aria-labelledby="open-title">
+    <h2 class="pane-title" id="open-title">{{ tr.t("shopping.open_lists") }} <span class="dim">{{ lists.len() }}</span></h2>
+    {% include "shopping_table.html" %}
+  </section>
+</section>
+{% endblock %}

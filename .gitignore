@@ -1,0 +1,10 @@
+/target
+.env
+*.db
+*.db-*
+/logs
+/memory.md
+/notes
+*.db.bak*
+/reports
+/research_notes

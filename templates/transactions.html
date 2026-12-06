@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% import "ui.html" as ui %}
+{% block title %}{{ tr.t("ledger.title") }} · {{ tr.t("app.title") }}{% endblock %}
+{% macro type_select(url, current) %}<form{% if !url.is_empty() %} action="{{ url }}"{% endif %} data-method="PATCH" class="type-form">
+  <select name="type" class="tag {{ current }}" aria-label="{{ tr.t("ledger.type") }}" data-autosubmit>
+    <option value="one_off"{% if current == "one_off" %} selected{% endif %}>{{ tr.t("type.one_off") }}</option>
+    <option value="bill"{% if current == "bill" %} selected{% endif %}>{{ tr.t("type.bill") }}</option>
+    <option value="income"{% if current == "income" %} selected{% endif %}>{{ tr.t("type.income") }}</option>
+  </select>
+</form>{% endmacro %}
+{% block content %}
+<section class="hero split">
+  <div>
+    <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><span aria-current="page">{{ tr.t("ledger.title") }}</span></nav>
+    <h1 class="display">{{ tr.t("ledger.title") }}</h1>
+  </div>
+  <div class="hero-side">
+    <dl class="totals">
+      <div><dt>{{ tr.t("ledger.in") }}</dt><dd class="ok">{{ tr.money(money_in) }}</dd></div>
+      <div><dt>{{ tr.t("ledger.out") }}</dt><dd class="warn">{{ tr.money(money_out) }}</dd></div>
+    </dl>
+  </div>
+</section>
+<section class="block">
+  <section class="pane" aria-labelledby="ledger-title">
+    <h2 class="pane-title" id="ledger-title">{{ tr.t("ledger.all") }} <span class="dim">{{ rows.len() }}</span></h2>
+    <div class="pane-toolbar">
+      {% call ui::month(tr, month, q, filter) %}{% endcall %}
+      {% call ui::search(tr, q, filter, month) %}{% endcall %}
+      <button type="button" class="icon-btn{% if !filter.is_empty() %} active{% endif %}" data-toggle-filters aria-controls="filters" aria-expanded="{% if filter.is_empty() %}false{% else %}true{% endif %}" aria-label="{{ tr.t("ui.filters") }}">{% call ui::icon("filter") %}{% endcall %}</button>
+      <span data-add-row="new-entry-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
+    </div>
+    {% call ui::filters(tr, chips, filter) %}{% endcall %}
+    <div class="table-wrap">
+    <table class="rows" data-currency-locale="{{ tr.locale }}">
+      <thead>
+        <tr>
+          <th scope="col"><span class="sr-only">{{ tr.t("ledger.paid") }}</span></th>
+          <th scope="col">{{ tr.t("ledger.date") }}</th>
+          <th scope="col">{{ tr.t("ledger.description") }}</th>
+          <th scope="col">{{ tr.t("ledger.type") }}</th>
+          <th scope="col">{{ tr.t("ledger.category") }}</th>
+          <th scope="col">{{ tr.t("ledger.due_date") }}</th>
+          <th scope="col" class="num">{{ tr.t("ledger.amount") }}</th>
+          <th scope="col"><span class="sr-only">{{ tr.t("ui.actions") }}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in rows %}
+        {% let url = "/transactions/{}"|format(t.id) %}
+        <tr{% if t.payable() && t.paid %} class="done"{% endif %} data-url="{{ url }}">
+          <td class="check-cell">{% if t.payable() %}{% call ui::check(url, "paid", !t.paid, t.paid, tr.t("ledger.paid")) %}{% endcall %}{% endif %}</td>
+          <td class="dim">{% call ui::cell("date", tr.t("ledger.date"), "—", "", tr.date(t.date), "") %}{% endcall %}</td>
+          <td>{% call ui::cell("description", tr.t("ledger.description"), tr.t("ledger.description"), "", t.description, "ink") %}{% endcall %}</td>
+          <td>{% if t.retypable() %}{% call type_select(url, t.kind) %}{% endcall %}{% else %}<span class="tag {{ t.kind }}">{{ tr.t(t.type_key().as_str()) }}{% if t.installments > 1 %} · {{ t.installments }}x{% endif %}</span>{% endif %}</td>
+          <td class="dim">{% call ui::cell("category", tr.t("ledger.category"), "—", "", t.category.as_deref().unwrap_or(""), "") %}{% endcall %}</td>
+          <td class="{% if let Some(d) = t.due_date %}{% if t.payable() && !t.paid && d.as_str() < today.as_str() %}warn{% else %}dim{% endif %}{% else %}dim{% endif %}">{% call ui::cell("due_date", tr.t("ledger.due_date"), "—", "", tr.date(t.due_date.as_deref().unwrap_or("")), "") %}{% endcall %}</td>
+          <td class="num{% if t.incoming() %} ok{% endif %}">{% call ui::cell("amount", tr.t("ledger.amount"), "—", tr.decimal(t.amount.abs()), tr.money(t.amount.abs()), "money") %}{% endcall %}</td>
+          <td class="row-actions">{% let del = "{}: {}"|format(tr.t("ui.delete"), t.description) %}{% call ui::delete(url, del, "", "") %}{% endcall %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <button type="button" class="add-row" data-add-row="new-entry-row">{% call ui::icon("plus") %}{% endcall %}{{ tr.t("ledger.new") }}</button>
+    <template id="new-entry-row">
+      <tr data-create="/transactions" data-key="description">
+        <td class="check-cell"></td>
+        <td class="dim">{% call ui::cell("date", tr.t("ledger.date"), tr.date(today), "", "", "") %}{% endcall %}</td>
+        <td>{% call ui::cell("description", tr.t("ledger.description"), tr.t("ledger.description"), "", "", "ink") %}{% endcall %}</td>
+        <td>{% call type_select("", "one_off") %}{% endcall %}</td>
+        <td class="dim">{% call ui::cell("category", tr.t("ledger.category"), "—", "", "", "") %}{% endcall %}</td>
+        <td class="dim">{% call ui::cell("due_date", tr.t("ledger.due_date"), "—", "", "", "") %}{% endcall %}</td>
+        <td class="num">{% call ui::cell("amount", tr.t("ledger.amount"), "—", "", "", "money") %}{% endcall %}</td>
+        <td class="row-actions">{% call ui::delete("", tr.t("ui.delete"), "", "") %}{% endcall %}</td>
+      </tr>
+    </template>
+    <p class="dim hint">{{ tr.t("ledger.hint") }}</p>
+  </section>
+</section>
+{% endblock %}

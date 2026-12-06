@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% import "ui.html" as ui %}
+{% block title %}{{ tr.t("admin.title") }} · {{ tr.t("app.title") }}{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">{{ tr.t("admin.title") }}</p>
+  <h1 class="display">{{ tr.t("admin.headline") }}</h1>
+</section>
+<section class="block">
+  <div class="panes">
+    <section class="pane wide" aria-labelledby="users-title">
+      <h2 class="pane-title" id="users-title">{{ tr.t("admin.users") }} <span class="dim">{{ users.len() }}</span></h2>
+      {% if users.is_empty() %}
+      <p class="dim empty">└ {{ tr.t("admin.no_users") }}</p>
+      {% else %}
+      <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{ tr.t("admin.username") }}</th>
+            <th scope="col">{{ tr.t("admin.display_name") }}</th>
+            <th scope="col">{{ tr.t("admin.phone") }}</th>
+            <th scope="col">{{ tr.t("admin.locale") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+          <tr>
+            <th scope="row"><span class="dot ok" aria-hidden="true">●</span> {{ u.username }}</th>
+            <td>{{ u.display_name }}</td>
+            <td>{% if let Some(p) = u.phone %}{{ p }}{% else %}<span class="dim">—</span>{% endif %}</td>
+            <td>{{ u.locale }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% endif %}
+    </section>
+    <section class="pane">
+      <h2 class="pane-title">+ {{ tr.t("admin.new_user") }}</h2>
+      {% if let Some(e) = error %}<p class="error" role="alert">✗ {{ tr.t(e) }}</p>{% endif %}
+      <form method="post" action="/admin/users" class="stack">
+        <label for="username">{{ tr.t("admin.username") }}</label>
+        <input id="username" name="username" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[a-z0-9._\-]+" value="{{ typed.username }}" required>
+        <label for="display_name">{{ tr.t("admin.display_name") }}</label>
+        <input id="display_name" name="display_name" type="text" autocomplete="off" value="{{ typed.display_name }}" required>
+        <label for="phone">{{ tr.t("admin.phone") }}</label>
+        <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="5511987654321" value="{{ typed.phone }}">
+        <label for="locale">{{ tr.t("admin.locale") }}</label>
+        <select id="locale" name="locale">
+          {% for l in locales %}<option value="{{ l }}"{% if *l == typed.locale.as_str() || (typed.locale.is_empty() && *l == "pt-BR") %} selected{% endif %}>{{ tr.t(format!("lang.{}", l).as_str()) }}</option>{% endfor %}
+        </select>
+        {% call ui::pronoun_select(tr, typed.pronouns.as_str()) %}{% endcall %}
+        <label for="password">{{ tr.t("admin.initial_password") }}</label>
+        <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+        <label for="confirm">{{ tr.t("ui.repeat_password") }}</label>
+        <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" required>
+        <button type="submit" class="primary">❯ {{ tr.t("admin.create") }}</button>
+      </form>
+    </section>
+  </div>
+</section>
+{% endblock %}

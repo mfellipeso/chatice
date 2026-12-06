@@ -1,0 +1,64 @@
+# AGENTS.md
+
+## Rules
+
+- **English only.** Every line in this repository is English: code, comments, docs, commit messages, test names, prompts. Sole exception: non-English translation catalogs in `locales/` (e.g. `locales/pt-BR.json`).
+- **TDD is mandatory.** Write a failing test first, watch it fail, then write the code that makes it pass. No production code without a test that covers it.
+- **mise manages the project.** No Docker. Toolchain, env and tasks live in `mise.toml`:
+  - `mise run test` - all tests
+  - `mise run lint` - fmt check + clippy
+  - `mise run dev` - run the app (web UI on `/`, admin on `/admin`, HTTP API on `/api`, MCP on `/mcp`, WhatsApp bot)
+  - `mise run chat` - talk to the agent in the terminal, without WhatsApp
+  - `mise run evals` - agent evals against the real model (costs API calls)
+  - `mise run migrate [status|up|down|create <name>]` - goose-style migrations in `migrations/NN-name/{up,down}.sql`
+- Secrets live in `.env` (git-ignored), loaded by mise.
+
+## Architecture
+
+Layered; each layer depends only on the layers above it in this list.
+
+| Layer | Path | Responsibility |
+|---|---|---|
+| Config | `src/config.rs` | Typed configuration from env vars. |
+| Logging | `src/logging/` | Flat JSON lines (Datadog reserved attributes) to daily-rotated files (7 days kept, older ones deleted), non-blocking. |
+| Auth | `src/auth/` | Password hashing (argon2), random tokens, SHA-256. |
+| i18n | `src/i18n/` | `en` / `pt-BR` catalogs from `locales/`, language negotiation, money formatting. |
+| Domain | `src/domain/` | Input types shared by every adapter (`ListQuery`, `NewExpense`, ...). No I/O. |
+| Store | `src/store/` | SQLite persistence: migrations, whitelist-driven CRUD, the list query engine, reports, users, sessions, OAuth clients/codes/tokens. |
+| Application | `src/tools/` | The single operation registry: `specs()` (name, description, JSON schema) and `call(name, args)`. |
+| Adapters | `src/api/`, `src/mcp/`, `src/agent/`, `src/web/` | Thin translations of HTTP, MCP, LLM tool calls and web pages into `tools::call`. No business logic. |
+| Channels | `src/whatsapp/` | Message transport: receives chat messages, hands them to the agent, sends replies. |
+| Wiring | `src/main.rs` | Builds the pieces and starts them. |
+
+Rules:
+
+- A new capability goes into `store` + `tools`, never into an adapter. The HTTP API, the MCP server and the agent therefore always share the same inputs and outputs.
+- List operations share one query model: `search`, `fields`, `page`, `per_page`, `sort` (`-` prefix = descending) plus resource filters. Responses are `{data, page, per_page, total}`.
+- Field, sort and filter names are validated against per-resource whitelists (`src/store/resources.rs`); never interpolate user input into SQL.
+- Money is stored as integer cents and exposed as BRL decimals.
+- Tests live next to the code (`mod tests;` -> `tests.rs` in the module directory).
+
+## Web and auth
+
+- `src/web/` is a Backend-for-Frontend (RFC 10017 / BCP 212): server-rendered askama pages, a `__Host-` session cookie (HttpOnly, Secure, SameSite=Strict), server-side sessions stored as SHA-256, no tokens in the browser. State-changing requests pass the same-origin check.
+- `/admin` is not a user: a single password from `ADMIN_PASSWORD` (unset disables it). Only the admin registers users; there is no self sign-up.
+- `/api` and `/mcp` require an OAuth bearer token (`web/oauth.rs`): metadata (RFC 8414, RFC 9728), dynamic client registration (RFC 7591), authorization code + PKCE S256, public clients, rotating refresh tokens. Requests run as the user who approved the consent screen; `PUBLIC_URL` is the issuer.
+- Every user-facing string goes through `locales/*.json`; both catalogs must have the same keys.
+
+## Agent
+
+- `src/agent/`: `llm.rs` (Ollama `/api/chat` client), `prompt.rs` (system prompt: role, rules, style, learning), `memory.rs` (long-term memory file), `mod.rs` (the loop).
+- Per-chat history lives in SQLite (`store/conversation.rs`). After each turn only the user text and the final reply are kept; tool traffic is dropped. Past `max_history` turns, older turns are folded into a rolling summary.
+- Context order is fixed for provider prompt caching: static system prompt (no variables) -> state (memory + summary) -> history -> final user message carrying the per-turn `<context>` block (time, sender, reply language). Never put variable data earlier; the context block is never stored in history.
+- Each user's preferred language lives in `users.locale` (default `pt-BR`) and reaches the model as `reply_language`; their pronouns (`users.pronouns`, optional) reach it as `sender_pronouns`.
+- `tools::GUIDE` is the shared usage guide: the MCP server instructions and part of the agent's system prompt, so MCP clients and the WhatsApp agent work from the same context.
+- Long-term knowledge lives in notes (`notes.rs`, one markdown file per topic in `notes/`, tools `note_list` / `note_read` / `note_write`). The memory file (`memory.rs`, max 2000 chars, always in the system prompt) is a short index linking notes as `[[slug]]`; links to missing notes are rejected.
+- Before old turns are compacted away, a maintenance round (`prompt::MAINTAIN`, memory and note tools only) saves durable facts into notes and refactors the memory into a clean index.
+- Unregistered WhatsApp numbers get a fixed reply from code, never the LLM.
+- Behaviour changes need an eval case in `src/agent/evals.rs` (expected tool calls, forbidden tools).
+
+## Logging
+
+- Log every action with `tracing`: `info!` for success, `warn!` for recoverable failures, `error!` for failed turns. Use a constant message and put variable data in fields (`info!(tool = name, ms, "tool call")`).
+- `tools::call` already logs every operation for the API, MCP and agent; do not log again in adapters.
+- Tests assert on logs with `logging::capture::start()`.
