@@ -4,7 +4,7 @@
 use crate::domain::*;
 use crate::store::{
     self, BILLS, CARD_CHARGES, CARDS, DEPOSITS, Db, EXPENSES, FIXED_BILLS, INCOME_SOURCES, POTS,
-    SHOPPING_ITEMS, SHOPPING_LISTS, TRANSACTIONS, WISHES,
+    Resource, SHOPPING_ITEMS, SHOPPING_LISTS, TRANSACTIONS, WISHES,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -48,7 +48,7 @@ pub struct ToolSpec {
     pub schema: Value,
 }
 
-fn schema<T: JsonSchema>() -> Value {
+pub(crate) fn schema<T: JsonSchema>() -> Value {
     serde_json::to_value(schemars::schema_for!(T)).unwrap()
 }
 
@@ -58,224 +58,69 @@ pub fn specs() -> &'static [ToolSpec] {
     SPECS.get_or_init(build_specs)
 }
 
+#[rustfmt::skip]
 fn build_specs() -> Vec<ToolSpec> {
     macro_rules! t {
         ($name:literal, $desc:literal, $ty:ty) => {
-            ToolSpec {
-                name: $name,
-                description: $desc,
-                schema: schema::<$ty>(),
-            }
+            ToolSpec { name: $name, description: $desc, schema: schema::<$ty>() }
         };
     }
     vec![
-        t!(
-            "expenses_list",
-            "List expenses with search, filters, field selection and pagination.",
-            ListQuery
-        ),
+        t!("expenses_list", "List expenses with search, filters, field selection and pagination.", ListQuery),
         t!("expenses_create", "Record an expense.", NewExpense),
-        t!(
-            "expenses_update",
-            "Change fields of an expense by id.",
-            Update
-        ),
+        t!("expenses_update", "Change fields of an expense by id.", Update),
         t!("expenses_delete", "Delete an expense by id.", Id),
-        t!(
-            "shopping_lists_list",
-            "List shopping lists (newest first) with item counts and the bought total.",
-            ListQuery
-        ),
-        t!(
-            "shopping_lists_create",
-            "Start a shopping list.",
-            NewShoppingList
-        ),
-        t!(
-            "shopping_lists_update",
-            "Change a shopping list by id, e.g. set done=true when the trip is finished.",
-            Update
-        ),
-        t!(
-            "shopping_lists_delete",
-            "Delete a shopping list and its items by id.",
-            Id
-        ),
-        t!(
-            "shopping_items_list",
-            "List shopping items. Use status=pending for what is missing.",
-            ListQuery
-        ),
-        t!(
-            "shopping_items_create",
-            "Add a missing item; it goes to the newest open shopping list.",
-            NewShoppingItem
-        ),
-        t!(
-            "shopping_items_update",
-            "Change a shopping item by id: status pending/bought/ignored, price, qty, list_id.",
-            Update
-        ),
+        t!("shopping_lists_list", "List shopping lists (newest first) with item counts and the bought total.", ListQuery),
+        t!("shopping_lists_create", "Start a shopping list.", NewShoppingList),
+        t!("shopping_lists_update", "Change a shopping list by id, e.g. set done=true when the trip is finished.", Update),
+        t!("shopping_lists_delete", "Delete a shopping list and its items by id.", Id),
+        t!("shopping_items_list", "List shopping items. Use status=pending for what is missing.", ListQuery),
+        t!("shopping_items_create", "Add a missing item; it goes to the newest open shopping list.", NewShoppingItem),
+        t!("shopping_items_update", "Change a shopping item by id: status pending/bought/ignored, price, qty, list_id.", Update),
         t!("shopping_items_delete", "Remove a shopping item by id.", Id),
-        t!(
-            "cards_list",
-            "List credit cards with the current bill, used limit and available limit.",
-            ListQuery
-        ),
+        t!("cards_list", "List credit cards with the current bill, used limit and available limit.", ListQuery),
         t!("cards_create", "Register a credit card.", NewCard),
         t!("cards_update", "Change a credit card by id.", Update),
-        t!(
-            "cards_delete",
-            "Delete a credit card and its charges by id.",
-            Id
-        ),
-        t!(
-            "card_charges_list",
-            "List purchases on cards (filter card_id) with the current installment.",
-            ListQuery
-        ),
-        t!(
-            "card_charges_create",
-            "Record a card purchase: total amount and number of installments.",
-            NewCardCharge
-        ),
-        t!(
-            "card_charges_update",
-            "Change a card purchase by id.",
-            Update
-        ),
+        t!("cards_delete", "Delete a credit card and its charges by id.", Id),
+        t!("card_charges_list", "List purchases on cards (filter card_id) with the current installment.", ListQuery),
+        t!("card_charges_create", "Record a card purchase: total amount and number of installments.", NewCardCharge),
+        t!("card_charges_update", "Change a card purchase by id.", Update),
         t!("card_charges_delete", "Delete a card purchase by id.", Id),
-        t!(
-            "income_sources_list",
-            "List the monthly incomes with their pay day and paid (received) for a month (default this one; filter month=YYYY-MM).",
-            ListQuery
-        ),
-        t!(
-            "incomes_receive",
-            "Mark (paid=true) or unmark a monthly income as received for a month (YYYY-MM).",
-            FixedPayment
-        ),
-        t!(
-            "income_sources_create",
-            "Register a monthly income: name, person, amount and pay day.",
-            NewIncomeSource
-        ),
-        t!(
-            "income_sources_update",
-            "Change a monthly income by id.",
-            Update
-        ),
-        t!(
-            "income_sources_delete",
-            "Delete a monthly income by id.",
-            Id
-        ),
-        t!(
-            "deposits_list",
-            "List one-off money in, newest first.",
-            ListQuery
-        ),
-        t!(
-            "deposits_create",
-            "Record one-off money in (not a monthly income).",
-            NewDeposit
-        ),
+        t!("income_sources_list", "List the monthly incomes with their pay day and paid (received) for a month (default this one; filter month=YYYY-MM).", ListQuery),
+        t!("incomes_receive", "Mark (paid=true) or unmark a monthly income as received for a month (YYYY-MM).", FixedPayment),
+        t!("income_sources_create", "Register a monthly income: name, person, amount and pay day.", NewIncomeSource),
+        t!("income_sources_update", "Change a monthly income by id.", Update),
+        t!("income_sources_delete", "Delete a monthly income by id.", Id),
+        t!("deposits_list", "List one-off money in, newest first.", ListQuery),
+        t!("deposits_create", "Record one-off money in (not a monthly income).", NewDeposit),
         t!("deposits_update", "Change a deposit by id.", Update),
         t!("deposits_delete", "Delete a deposit by id.", Id),
-        t!(
-            "balance",
-            "This month's balance: incomes already paid, deposits, still to receive, spending.",
-            BalanceQuery
-        ),
-        t!(
-            "overview",
-            "One month at a glance (default this month): money in, cards/bills/fixed/spending out, spare, agenda of due days, cards, last 6 months.",
-            BalanceQuery
-        ),
-        t!(
-            "bills_list",
-            "List bills (boletos), unpaid first by due date; filter paid, month.",
-            ListQuery
-        ),
-        t!(
-            "bills_create",
-            "Add a bill to pay: description, amount, due date.",
-            NewBill
-        ),
-        t!(
-            "bills_update",
-            "Change a bill by id, e.g. set paid=true.",
-            Update
-        ),
+        t!("balance", "This month's balance: incomes already paid, deposits, still to receive, spending.", BalanceQuery),
+        t!("overview", "One month at a glance (default this month): money in, cards/bills/fixed/spending out, spare, agenda of due days, cards, last 6 months.", BalanceQuery),
+        t!("bills_list", "List bills (boletos), unpaid first by due date; filter paid, month.", ListQuery),
+        t!("bills_create", "Add a bill to pay: description, amount, due date.", NewBill),
+        t!("bills_update", "Change a bill by id, e.g. set paid=true.", Update),
         t!("bills_delete", "Delete a bill by id.", Id),
-        t!(
-            "fixed_bills_list",
-            "List monthly fixed bills paid outside a card, with whether this month is paid.",
-            ListQuery
-        ),
-        t!(
-            "fixed_bills_create",
-            "Register a monthly fixed bill: name, amount, due day, payment method.",
-            NewFixedBill
-        ),
+        t!("fixed_bills_list", "List monthly fixed bills paid outside a card, with whether this month is paid.", ListQuery),
+        t!("fixed_bills_create", "Register a monthly fixed bill: name, amount, due day, payment method.", NewFixedBill),
         t!("fixed_bills_update", "Change a fixed bill by id.", Update),
-        t!(
-            "fixed_bills_pay",
-            "Mark (paid=true) or unmark a fixed bill as paid for a month (YYYY-MM).",
-            FixedPayment
-        ),
+        t!("fixed_bills_pay", "Mark (paid=true) or unmark a fixed bill as paid for a month (YYYY-MM).", FixedPayment),
         t!("fixed_bills_delete", "Delete a fixed bill by id.", Id),
-        t!(
-            "wishes_list",
-            "List the wish list: item, link, price seen, bought.",
-            ListQuery
-        ),
+        t!("wishes_list", "List the wish list: item, link, price seen, bought.", ListQuery),
         t!("wishes_create", "Add something to the wish list.", NewWish),
-        t!(
-            "wishes_update",
-            "Change a wish by id, e.g. set bought=true.",
-            Update
-        ),
+        t!("wishes_update", "Change a wish by id, e.g. set bought=true.", Update),
         t!("wishes_delete", "Delete a wish by id.", Id),
-        t!(
-            "transactions_list",
-            "List the ledger: every entry with its type (one_off, bill, fixed, card, installments, income, saving); filter type, month, person, category, card_id, paid.",
-            ListQuery
-        ),
-        t!(
-            "transactions_create",
-            "Add an expense to the ledger; with a due_date it is a bill to pay.",
-            NewTransaction
-        ),
-        t!(
-            "transactions_update",
-            "Change a ledger entry by id; set.type (one_off, bill, income) switches what it is.",
-            Update
-        ),
+        t!("transactions_list", "List the ledger: every entry with its type (one_off, bill, fixed, card, installments, income, saving); filter type, month, person, category, card_id, paid.", ListQuery),
+        t!("transactions_create", "Add an expense to the ledger; with a due_date it is a bill to pay.", NewTransaction),
+        t!("transactions_update", "Change a ledger entry by id; set.type (one_off, bill, income) switches what it is.", Update),
         t!("transactions_delete", "Delete a ledger entry by id.", Id),
-        t!(
-            "pots_list",
-            "List piggy banks (cofrinhos) with balance and target.",
-            ListQuery
-        ),
+        t!("pots_list", "List piggy banks (cofrinhos) with balance and target.", ListQuery),
         t!("pots_create", "Create a piggy bank (cofrinho).", NewPot),
         t!("pots_update", "Change a piggy bank by id.", Update),
         t!("pots_delete", "Delete a piggy bank and its moves.", Id),
-        t!(
-            "pots_move",
-            "Put money in a piggy bank (positive amount) or take it out (negative).",
-            PotMove
-        ),
-        t!(
-            "cards_pay",
-            "Mark (paid=true) or unmark a card's bill of a month (YYYY-MM) as paid.",
-            FixedPayment
-        ),
-        t!(
-            "report",
-            "Monthly report: totals by category and person, and how shared expenses split by income.",
-            ReportQuery
-        ),
+        t!("pots_move", "Put money in a piggy bank (positive amount) or take it out (negative).", PotMove),
+        t!("cards_pay", "Mark (paid=true) or unmark a card's bill of a month (YYYY-MM) as paid.", FixedPayment),
+        t!("report", "Monthly report: totals by category and person, and how shared expenses split by income.", ReportQuery),
     ]
 }
 
@@ -310,45 +155,36 @@ fn dispatch(db: &Db, name: &str, input: Value) -> Result<Value, String> {
         .map_err(|_| "database lock poisoned".to_string())?;
     let c = &*conn;
     match name {
-        "expenses_create" => store::insert(c, &EXPENSES, &fields(&row::<NewExpense>(input)?)),
-        "shopping_lists_create" => {
-            store::insert(c, &SHOPPING_LISTS, &fields(&row::<NewShoppingList>(input)?))
-        }
+        "expenses_create" => create::<NewExpense>(c, &EXPENSES, input),
+        "shopping_lists_create" => create::<NewShoppingList>(c, &SHOPPING_LISTS, input),
         "shopping_items_create" => store::add_item(c, args(input)?),
-        "cards_create" => store::insert(c, &CARDS, &fields(&row::<NewCard>(input)?)),
+        "cards_create" => create::<NewCard>(c, &CARDS, input),
         "card_charges_create" => {
             let a: NewCardCharge = args(input)?;
             positive(a.amount)?;
-            store::insert(c, &CARD_CHARGES, &fields(&json!(a)))
+            store::insert(c, &CARD_CHARGES, &json!(a))
         }
-        "income_sources_list" => store::list_incomes(c, args(input)?),
+        "income_sources_list" => store::list_marked(c, &INCOME_SOURCES, args(input)?),
         "incomes_receive" | "fixed_bills_pay" => store::pay_fixed(c, args(input)?),
-        "income_sources_create" => {
-            store::insert(c, &INCOME_SOURCES, &fields(&row::<NewIncomeSource>(input)?))
-        }
+        "income_sources_create" => create::<NewIncomeSource>(c, &INCOME_SOURCES, input),
         "deposits_create" => {
             let a: NewDeposit = args(input)?;
             positive(a.amount)?;
-            store::insert(c, &DEPOSITS, &fields(&json!(a)))
+            store::insert(c, &DEPOSITS, &json!(a))
         }
         "balance" => store::balance(c, args::<BalanceQuery>(input)?.month),
         "overview" => store::overview(c, args::<BalanceQuery>(input)?.month),
         "bills_create" => {
             let mut a: NewBill = args(input)?;
-            a.due_date
-                .get_or_insert_with(|| chrono::Local::now().format("%Y-%m-%d").to_string());
-            store::insert(c, &BILLS, &fields(&json!(a)))
+            a.due_date.get_or_insert_with(store::conversation::today);
+            store::insert(c, &BILLS, &json!(a))
         }
-        "fixed_bills_list" => store::list_fixed(c, args(input)?),
-        "fixed_bills_create" => {
-            store::insert(c, &FIXED_BILLS, &fields(&row::<NewFixedBill>(input)?))
-        }
-        "wishes_create" => store::insert(c, &WISHES, &fields(&row::<NewWish>(input)?)),
-        "transactions_create" => {
-            store::insert(c, &TRANSACTIONS, &fields(&row::<NewTransaction>(input)?))
-        }
+        "fixed_bills_list" => store::list_marked(c, &FIXED_BILLS, args(input)?),
+        "fixed_bills_create" => create::<NewFixedBill>(c, &FIXED_BILLS, input),
+        "wishes_create" => create::<NewWish>(c, &WISHES, input),
+        "transactions_create" => create::<NewTransaction>(c, &TRANSACTIONS, input),
         "transactions_update" => store::update_transaction(c, args(input)?),
-        "pots_create" => store::insert(c, &POTS, &fields(&row::<NewPot>(input)?)),
+        "pots_create" => create::<NewPot>(c, &POTS, input),
         "pots_move" => store::move_pot(c, args(input)?),
         "cards_pay" => store::pay_card(c, args(input)?),
         "report" => store::report(c, args(input)?),
@@ -381,16 +217,11 @@ fn dispatch(db: &Db, name: &str, input: Value) -> Result<Value, String> {
     }
 }
 
-/// Validates the input as `T` and gives it back as JSON: the columns of a `New*` insert.
-fn row<T: DeserializeOwned + Serialize>(input: Value) -> Result<Value, String> {
-    Ok(json!(args::<T>(input)?))
-}
-
-/// The (field, value) pairs of a JSON object; `store::insert` skips the nulls.
-fn fields(v: &Value) -> Vec<(&str, Value)> {
-    v.as_object()
-        .into_iter()
-        .flatten()
-        .map(|(k, v)| (k.as_str(), v.clone()))
-        .collect()
+/// Validates the input as `T` and inserts it: the columns of a `New*` row.
+fn create<T: DeserializeOwned + Serialize>(
+    c: &rusqlite::Connection,
+    r: &Resource,
+    input: Value,
+) -> Result<Value, String> {
+    store::insert(c, r, &json!(args::<T>(input)?))
 }

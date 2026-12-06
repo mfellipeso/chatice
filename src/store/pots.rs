@@ -1,6 +1,6 @@
 //! Piggy banks and card bill payments: money moved, not money spent.
 
-use super::crud::{cents, get};
+use super::crud::{brl, cents, get};
 use super::fixed::month;
 use super::resources::POTS;
 use crate::domain::{FixedPayment, PotMove};
@@ -13,12 +13,12 @@ pub fn move_pot(c: &Connection, m: PotMove) -> Result<Value, String> {
     if amount == 0 {
         return Err("amount must not be zero".into());
     }
-    let pot = get(c, &POTS, m.pot_id)?;
+    let mut pot = get(c, &POTS, m.pot_id)?;
     let balance = cents(pot["balance"].as_f64().unwrap_or(0.0));
     if balance + amount < 0 {
         return Err(format!(
             "only {:.2} saved in {}",
-            balance as f64 / 100.0,
+            brl(balance),
             pot["name"].as_str().unwrap_or_default()
         ));
     }
@@ -33,7 +33,8 @@ pub fn move_pot(c: &Connection, m: PotMove) -> Result<Value, String> {
         ],
     )
     .map_err(|e| e.to_string())?;
-    get(c, &POTS, m.pot_id)
+    pot["balance"] = json!(brl(balance + amount));
+    Ok(pot)
 }
 
 pub fn pay_card(c: &Connection, p: FixedPayment) -> Result<Value, String> {
