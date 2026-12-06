@@ -5,7 +5,7 @@
 use super::WebState;
 use super::session;
 use super::views::{ConsentPage, Tr, render};
-use crate::store::{oauth, users};
+use crate::store::oauth;
 use axum::extract::{Query, Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
@@ -79,13 +79,16 @@ pub struct Registration {
 }
 
 /// RFC 7591 dynamic client registration (public clients).
-pub async fn register(State(state): State<WebState>, Json(r): Json<Registration>) -> Response {
+pub async fn register(
+    State(state): State<WebState>,
+    Json(r): Json<Registration>,
+) -> Result<Response, Response> {
     if r.redirect_uris.is_empty() || !r.redirect_uris.iter().all(|u| acceptable_redirect(u)) {
-        return oauth_error(
+        return Err(oauth_error(
             StatusCode::BAD_REQUEST,
             "invalid_redirect_uri",
             "redirect_uris must be https or loopback http",
-        );
+        ));
     }
     let name = r
         .client_name
@@ -94,14 +97,7 @@ pub async fn register(State(state): State<WebState>, Json(r): Json<Registration>
         .filter(|n| !n.is_empty())
         .unwrap_or("MCP client");
     let name: String = name.chars().take(80).collect();
-    let id = match state
-        .db
-        .lock()
-        .map(|c| oauth::register_client(&c, &name, &r.redirect_uris))
-    {
-        Ok(Ok(id)) => id,
-        _ => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    };
+    let id = state.with_db(|c| oauth::register_client(c, &name, &r.redirect_uris))?;
     info!(client = %name, "oauth client registered");
     let body = json!({
         "client_id": id,
@@ -111,7 +107,7 @@ pub async fn register(State(state): State<WebState>, Json(r): Json<Registration>
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
     });
-    (StatusCode::CREATED, Json(body)).into_response()
+    Ok((StatusCode::CREATED, Json(body)).into_response())
 }
 
 #[derive(Deserialize, Clone)]
@@ -131,13 +127,10 @@ type Checked = (String, String, String, String);
 fn check(state: &WebState, p: &AuthorizeParams) -> Result<Checked, Response> {
     let bad =
         |m: &str| Err((StatusCode::BAD_REQUEST, format!("invalid_request: {m}")).into_response());
-    let client = p.client_id.as_deref().and_then(|id| {
-        state
-            .db
-            .lock()
-            .ok()
-            .and_then(|c| oauth::client(&c, id).ok().flatten())
-    });
+    let client = p
+        .client_id
+        .as_deref()
+        .and_then(|id| state.with_db(|c| oauth::client(c, id)).ok().flatten());
     let Some(client) = client else {
         return bad("unknown client_id");
     };
@@ -180,19 +173,13 @@ pub async fn authorize_page(
     headers: axum::http::HeaderMap,
     uri: axum::http::Uri,
     Query(p): Query<AuthorizeParams>,
-) -> Response {
-    let (client_name, ..) = match check(&state, &p) {
-        Ok(c) => c,
-        Err(r) => return r,
-    };
-    let user = match session::user(&state, &headers) {
-        Ok((_, u)) => u,
-        Err(_) => {
-            let next = uri.path_and_query().map(|pq| pq.as_str()).unwrap_or("/");
-            let q = serde_urlencoded::to_string([("next", next)]).unwrap_or_default();
-            return Redirect::to(&format!("/login?{q}")).into_response();
-        }
-    };
+) -> Result<Response, Response> {
+    let (client_name, ..) = check(&state, &p)?;
+    let (_, user) = session::user(&state, &headers).map_err(|_| {
+        let next = uri.path_and_query().map(|pq| pq.as_str()).unwrap_or("/");
+        let q = serde_urlencoded::to_string([("next", next)]).unwrap_or_default();
+        Redirect::to(&format!("/login?{q}")).into_response()
+    })?;
     let fields = [
         ("response_type", p.response_type),
         ("client_id", p.client_id),
@@ -211,41 +198,40 @@ pub async fn authorize_page(
         user_name: user.display_name,
         fields,
     };
-    render(StatusCode::OK, page)
+    Ok(render(StatusCode::OK, page))
 }
 
 pub async fn authorize(
     State(state): State<WebState>,
     headers: axum::http::HeaderMap,
     Form(p): Form<AuthorizeParams>,
-) -> Response {
-    let (_, client_id, redirect, challenge) = match check(&state, &p) {
-        Ok(c) => c,
-        Err(r) => return r,
-    };
-    let user = match session::user(&state, &headers) {
-        Ok((_, u)) => u,
-        Err(r) => return r,
-    };
+) -> Result<Response, Response> {
+    let (_, client_id, redirect, challenge) = check(&state, &p)?;
+    let (_, user) = session::user(&state, &headers)?;
     if p.decision.as_deref() != Some("approve") {
         info!(user = %user.username, "oauth consent denied");
-        return redirect_with(&redirect, &[("error", "access_denied")], p.state.as_deref());
+        return Ok(redirect_with(
+            &redirect,
+            &[("error", "access_denied")],
+            p.state.as_deref(),
+        ));
     }
-    let code = match state.db.lock().map(|c| {
+    let code = state.with_db(|c| {
         oauth::create_code(
-            &c,
+            c,
             &client_id,
             user.id,
             &redirect,
             &challenge,
             oauth::CODE_TTL_MINUTES,
         )
-    }) {
-        Ok(Ok(code)) => code,
-        _ => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    };
+    })?;
     info!(user = %user.username, "oauth consent approved");
-    redirect_with(&redirect, &[("code", &code)], p.state.as_deref())
+    Ok(redirect_with(
+        &redirect,
+        &[("code", &code)],
+        p.state.as_deref(),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -324,11 +310,7 @@ async fn bearer(State(state): State<WebState>, mut req: Request, next: Next) -> 
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(str::trim);
-    let user = token.and_then(|t| {
-        let c = state.db.lock().ok()?;
-        let id = oauth::access_user(&c, t).ok()??;
-        users::get(&c, id).ok()?
-    });
+    let user = token.and_then(|t| state.with_db(|c| oauth::access_user(c, t)).ok().flatten());
     let Some(user) = user else {
         let challenge = format!(
             "Bearer resource_metadata=\"{}\"",

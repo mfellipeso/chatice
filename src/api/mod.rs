@@ -7,10 +7,10 @@
 //! | PATCH  /api/{resource}/{id}   | {resource}_update {id, set: body}      |
 //! | PUT    /api/{resource}/{id}   | {resource}_update {id, set: body}      |
 //! | DELETE /api/{resource}/{id}   | {resource}_delete {id}                 |
+//! | GET    /api/report?month=     | report                                 |
 //!
 //! Replies: 200 {data}, 201 {data} + Location, 204 on delete; errors are {errors: [..]} with
 //! 400 (malformed request), 404 (unknown route or id) or 422 (well-formed but invalid).
-//! | GET    /api/report?month=     | report                                 |
 
 use crate::domain::ListQuery;
 use crate::store::Db;
@@ -75,7 +75,7 @@ pub fn reply(op: &str, result: Result<Value, String>, location: &str) -> Respons
 }
 
 /// A tool error as a reply: missing ids are 404, bad queries 400, invalid bodies 422.
-pub fn tool_error(op: &str, e: String) -> Response {
+fn tool_error(op: &str, e: String) -> Response {
     let status = if e.ends_with("not found") {
         StatusCode::NOT_FOUND
     } else if op == "list" {

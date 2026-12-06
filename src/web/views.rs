@@ -625,17 +625,7 @@ pub struct AdminPage {
     pub error: Option<&'static str>,
     pub locales: [&'static str; 2],
     /// What was typed in the new-user form, kept after an error.
-    pub typed: Typed,
-}
-
-/// The new-user form as typed (the password is never echoed back).
-#[derive(Default)]
-pub struct Typed {
-    pub username: String,
-    pub display_name: String,
-    pub phone: String,
-    pub locale: String,
-    pub pronouns: String,
+    pub typed: super::admin::NewUserForm,
 }
 
 #[derive(Template)]

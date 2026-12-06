@@ -2,11 +2,25 @@
 
 use super::WebState;
 use crate::store::sessions::{self, Subject};
-use crate::store::users::{self, User};
+use crate::store::users::User;
 use axum::extract::Request;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
+
+/// Opens a session for `subject` and redirects to `to` with its cookie.
+pub fn start(
+    state: &WebState,
+    subject: Subject,
+    ttl_hours: i64,
+    to: &str,
+) -> Result<Response, Response> {
+    let token = state.with_db(|c| sessions::create(c, subject, ttl_hours))?;
+    Ok(super::pages::see_other(
+        to,
+        Some(set_cookie(state, &token, ttl_hours)),
+    ))
+}
 
 /// Over https (or on localhost, which browsers treat as secure) the cookie uses the `__Host-`
 /// prefix (Secure, Path=/ and no Domain enforced by the browser). Plain http elsewhere (e.g. a
@@ -62,28 +76,20 @@ pub fn clear_cookie(state: &WebState) -> String {
     format!("{}={}; Max-Age=0", cookie_name(state), attrs(state))
 }
 
-pub fn subject(state: &WebState, headers: &HeaderMap) -> Option<(String, Subject)> {
-    let token = cookie(headers, cookie_name(state))?;
-    let c = state.db.lock().ok()?;
-    let subject = sessions::lookup(&c, &token).ok()??;
-    Some((token, subject))
-}
-
 /// The logged-in household user, or a redirect to the login page.
 pub fn user(state: &WebState, headers: &HeaderMap) -> Result<(String, User), Response> {
-    let login = || Redirect::to("/login").into_response();
-    let Some((token, Subject::User(id))) = subject(state, headers) else {
-        return Err(login());
-    };
-    let c = state.db.lock().map_err(|_| login())?;
-    match users::get(&c, id) {
-        Ok(Some(user)) => Ok((token, user)),
-        _ => Err(login()),
-    }
+    cookie(headers, cookie_name(state))
+        .and_then(|token| {
+            let user = state.with_db(|c| sessions::user(c, &token)).ok()??;
+            Some((token, user))
+        })
+        .ok_or_else(|| Redirect::to("/login").into_response())
 }
 
 pub fn is_admin(state: &WebState, headers: &HeaderMap) -> bool {
-    matches!(subject(state, headers), Some((_, Subject::Admin)))
+    cookie(headers, cookie_name(state)).is_some_and(|token| {
+        state.with_db(|c| sessions::lookup(c, &token)).ok() == Some(Some(Subject::Admin))
+    })
 }
 
 /// Rejects cross-site state-changing requests (SameSite=Strict is the first line; this is
