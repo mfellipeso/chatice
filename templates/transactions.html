@@ -26,13 +26,12 @@
     <h2 class="pane-title" id="ledger-title">{{ tr.t("ledger.all") }} <span class="dim">{{ rows.len() }}</span></h2>
     <div class="pane-toolbar">
       {% call ui::month(tr, month, q, filter) %}{% endcall %}
-      {% call ui::search(tr, q, filter, month) %}{% endcall %}
-      <button type="button" class="icon-btn{% if !filter.is_empty() %} active{% endif %}" data-toggle-filters aria-controls="filters" aria-expanded="{% if filter.is_empty() %}false{% else %}true{% endif %}" aria-label="{{ tr.t("ui.filters") }}">{% call ui::icon("filter") %}{% endcall %}</button>
+      {% call ui::tools(tr, q, filter, month) %}{% endcall %}
       <span data-add-row="new-entry-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
     </div>
     {% call ui::filters(tr, chips, filter) %}{% endcall %}
     <div class="table-wrap">
-    <table class="rows" data-currency-locale="{{ tr.locale }}">
+    <table class="rows">
       <thead>
         <tr>
           <th scope="col"><span class="sr-only">{{ tr.t("ledger.paid") }}</span></th>

@@ -23,7 +23,7 @@
       <span data-add-row="new-income-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
     </div>
     <div class="table-wrap">
-    <table class="rows" data-currency-locale="{{ tr.locale }}">
+    <table class="rows">
       <thead>
         <tr>
           <th scope="col">{{ tr.t("balance.name") }}</th>
@@ -69,7 +69,7 @@
       <span data-add-row="new-deposit-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
     </div>
     <div class="table-wrap">
-    <table class="rows" data-currency-locale="{{ tr.locale }}">
+    <table class="rows">
       <thead>
         <tr>
           <th scope="col">{{ tr.t("balance.description") }}</th>

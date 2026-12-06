@@ -1,6 +1,13 @@
 // Forms with data-method send JSON with that HTTP verb (PATCH, DELETE, ...) instead of a
 // plain form post. On success: go to the Location header, data-back, or reload.
 // On failure: show the {errors} from the reply next to the form.
+const JSON_HEADERS = { "content-type": "application/json", accept: "application/json" };
+const send = (url, method, body) => fetch(url, { method, headers: JSON_HEADERS, body: body && JSON.stringify(body) });
+// The current page, freshly rendered by the server.
+const fetchPage = async () => new DOMParser().parseFromString(await fetch(location.href).then((r) => r.text()), "text/html");
+// A row's key fields: data-key, space-separated, default "item".
+const keys = (row) => (row.dataset.key || "item").split(" ");
+
 document.addEventListener("submit", async (event) => {
   const form = event.target;
   const method = form.dataset.method;
@@ -14,11 +21,7 @@ document.addEventListener("submit", async (event) => {
     body[key] = v === "true" ? true : v === "false" ? false : v === "" ? null : v;
   }
   form.querySelector(".form-errors")?.remove();
-  const res = await fetch(form.action, {
-    method,
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: method === "DELETE" ? undefined : JSON.stringify(body),
-  });
+  const res = await send(form.action, method, method === "DELETE" ? undefined : body);
   if (res.ok && form.closest(".rows tbody tr[data-url]") && form.querySelector(".check")) {
     await syncRows(form.closest("tbody"), form.closest("tr"));
     return;
@@ -42,9 +45,6 @@ document.addEventListener("submit", async (event) => {
 // Notion-style cells: click a .cell to edit it in place; leaving it (blur or Enter) saves
 // just that field with PATCH. Escape cancels. A new row is only created (POST) once its
 // item name is filled in.
-const money = (v, locale) =>
-  new Intl.NumberFormat(locale, { style: "currency", currency: "BRL" }).format(v);
-
 function openCell(cell) {
   if (cell.querySelector("input")) return;
   const input = document.createElement("input");
@@ -63,7 +63,7 @@ function openCell(cell) {
     if (e.key === "Escape") {
       // Escape on the key field of a row that was never saved discards the draft row.
       const row = cell.closest("tr");
-      if (row && !row.dataset.url && cell.dataset.field === (row.dataset.key || "item").split(" ")[0]) return row.remove();
+      if (row && !row.dataset.url && cell.dataset.field === keys(row)[0]) return row.remove();
       input.value = cell.dataset.before;
       input.blur();
     }
@@ -88,11 +88,10 @@ async function closeCell(cell, value) {
     // Not saved yet: cells fill a draft (kept on the row, in any order); the row is created
     // (POST) with every drafted cell once its key fields (data-key, space-separated, default
     // "item") all have a value, e.g. a purchase needs its description and its amount.
-    const keys = (row.dataset.key || "item").split(" ");
     const draft = (row.draft ||= {});
     draft[field] = value === "" ? null : value;
     show(value);
-    if (!keys.every((k) => draft[k])) return;
+    if (!keys(row).every((k) => draft[k])) return;
     url = row.dataset.create;
     method = "POST";
     // Selects (type, who) count with their shown value even if never changed.
@@ -104,11 +103,7 @@ async function closeCell(cell, value) {
   const { type, ...rest } = body;
   if (method === "POST") body = rest;
   show(value);
-  const res = await fetch(url, {
-    method,
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify(body),
-  });
+  const res = await send(url, method, body);
   const reply = await res.json().catch(() => ({ errors: [res.statusText] }));
   if (!res.ok) {
     delete row.creating;
@@ -125,15 +120,8 @@ async function closeCell(cell, value) {
   const data = reply.data;
   if (method === "POST") {
     row.dataset.url = url + "/" + data.id;
-    row.removeAttribute("data-create");
     delete row.draft;
-    if (type && type !== "one_off") {
-      await fetch(row.dataset.url, {
-        method: "PATCH",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ type }),
-      });
-    }
+    if (type && type !== "one_off") await send(row.dataset.url, "PATCH", { type });
     row.querySelectorAll("form.type-form:not([action])").forEach((f) => { f.action = row.dataset.url; });
     // The server may pick the type (a due date makes a bill).
     const typeSelect = row.querySelector("select[name=type]");
@@ -154,8 +142,7 @@ async function closeCell(cell, value) {
 // the hero (totals), the pane titles (counts) and the saved row's cells (computed columns,
 // defaults such as today's date, the open-link button). Whatever is being edited stays.
 async function refreshRow(row) {
-  const html = await fetch(location.href).then((r) => r.text());
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  const doc = await fetchPage();
   const swap = (el, fresh) => {
     if (el && fresh && !el.querySelector(".cell input") && !el.contains(document.activeElement)) el.replaceWith(fresh);
   };
@@ -180,8 +167,7 @@ function markMonth() {
 markMonth();
 
 async function refresh(form) {
-  const html = await fetch(location.href).then((r) => r.text());
-  const main = new DOMParser().parseFromString(html, "text/html").querySelector("main");
+  const main = (await fetchPage()).querySelector("main");
   if (!main) return location.reload();
   const sel = form.getAttribute("action") ? `form[action="${CSS.escape(form.getAttribute("action"))}"][data-method="${form.dataset.method}"] :is(button, select)` : null;
   document.querySelector("main").replaceWith(main);
@@ -202,7 +188,24 @@ document.addEventListener("click", (e) => {
     tbody.querySelectorAll("tr[data-create]").forEach((r) => { if (!r.draft) r.remove(); });
     const row = tpl.content.firstElementChild.cloneNode(true);
     tbody.prepend(row);
-    openCell(row.querySelector(`[data-field="${(row.dataset.key || "item").split(" ")[0]}"]`));
+    openCell(row.querySelector(`[data-field="${keys(row)[0]}"]`));
+    return;
+  }
+  // Toolbar: the search icon expands its field; the filter icon shows the filter row.
+  const search = e.target.closest("[data-toggle-search]");
+  if (search) {
+    const form = search.closest(".toolbar-search");
+    form.classList.add("open");
+    form.querySelector("input[type=search]").focus();
+  }
+  // Desktop browsers only open the picker from its indicator; a tap on mobile opens it natively.
+  const month = e.target.closest(".month-filter:not(.open) input");
+  if (month) try { month.showPicker(); } catch {}
+  const filters = e.target.closest("[data-toggle-filters]");
+  if (filters) {
+    const row = document.getElementById(filters.getAttribute("aria-controls"));
+    row.hidden = !row.hidden;
+    filters.setAttribute("aria-expanded", String(!row.hidden));
   }
 });
 // Tabbing into a cell opens it right away, so Tab moves from field to field like a spreadsheet.
@@ -224,34 +227,15 @@ function autosubmit(t) {
 document.addEventListener("change", (e) => autosubmit(e.target));
 document.addEventListener("focusout", (e) => e.target.type === "month" && autosubmit(e.target));
 
-// Toolbar: the search icon expands its field; the filter icon shows the filter row.
-document.addEventListener("click", (e) => {
-  const search = e.target.closest("[data-toggle-search]");
-  if (search) {
-    const form = search.closest(".toolbar-search");
-    form.classList.add("open");
-    form.querySelector("input[type=search]").focus();
-  }
-  // Desktop browsers only open the picker from its indicator; a tap on mobile opens it natively.
-  const month = e.target.closest(".month-filter:not(.open) input");
-  if (month) try { month.showPicker(); } catch {}
-  const filters = e.target.closest("[data-toggle-filters]");
-  if (filters) {
-    const row = document.getElementById(filters.getAttribute("aria-controls"));
-    row.hidden = !row.hidden;
-    filters.setAttribute("aria-expanded", String(!row.hidden));
-  }
-});
 document.addEventListener("focusout", (e) => {
   const input = e.target.closest?.(".toolbar-search input[type=search]");
   if (input && !input.value) input.closest(".toolbar-search").classList.remove("open");
 });
 
 // After a check, re-read the page and move the existing rows into the server's new order
-// (done rows sink) inside a view transition, so they glide instead of the page reloading.
+// (done rows sink), animated so they glide instead of the page reloading.
 async function syncRows(tbody, focusRow) {
-  const html = await fetch(location.href).then((r) => r.text());
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  const doc = await fetchPage();
   const rows = new Map([...tbody.querySelectorAll("tr[data-url]")].map((r) => [r.dataset.url, r]));
   const fresh = [...doc.querySelectorAll("tbody tr[data-url]")].filter((f) => rows.has(f.dataset.url));
   const move = Object.hasOwn(Element.prototype, "moveBefore")

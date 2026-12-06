@@ -25,7 +25,7 @@
       <span class="meter" title="{{ tr.percent(p.progress()) }}"><span style="width: {{ "{:.1}"|format(p.progress() * 100.0) }}%"></span></span>
       <p class="pot-line dim"><span>{{ tr.percent(p.progress()) }}</span><span>{{ tr.t("pots.missing") }} {{ tr.money((t - p.balance).max(0.0)) }}</span></p>
       {% endif %}
-      <p class="pot-line dim"><span>{{ tr.t("pots.goal") }}: {% if let Some(t) = p.target %}{% call ui::cell("target", tr.t("pots.goal"), "—", tr.decimal(t), tr.money(t), "money") %}{% endcall %}{% else %}{% call ui::cell("target", tr.t("pots.goal"), "—", "", "", "money") %}{% endcall %}{% endif %}</span><span>{{ tr.t("pots.until") }}: {% if let Some(d) = p.target_date %}{% call ui::cell("target_date", tr.t("pots.until"), "—", "", tr.date(d), "") %}{% endcall %}{% else %}{% call ui::cell("target_date", tr.t("pots.until"), "—", "", "", "") %}{% endcall %}{% endif %}</span></p>
+      <p class="pot-line dim"><span>{{ tr.t("pots.goal") }}: {% if let Some(t) = p.target %}{% call ui::cell("target", tr.t("pots.goal"), "—", tr.decimal(t), tr.money(t), "money") %}{% endcall %}{% else %}{% call ui::cell("target", tr.t("pots.goal"), "—", "", "", "money") %}{% endcall %}{% endif %}</span><span>{{ tr.t("pots.until") }}: {% call ui::cell("target_date", tr.t("pots.until"), "—", "", tr.date(p.target_date.as_deref().unwrap_or("")), "") %}{% endcall %}</span></p>
       <div class="pot-actions">
         <form action="/pots/{{ p.id }}/move" data-method="POST">
           <input name="amount" inputmode="decimal" placeholder="{{ tr.money(0.0) }}" aria-label="{{ tr.t("pots.amount") }}" required>
