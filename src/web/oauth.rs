@@ -325,5 +325,7 @@ async fn bearer(State(state): State<WebState>, mut req: Request, next: Next) -> 
 
 /// Puts every route of `router` behind OAuth bearer tokens.
 pub fn protect(router: Router, state: WebState) -> Router {
-    router.layer(middleware::from_fn_with_state(state, bearer))
+    router
+        .layer(middleware::from_fn_with_state(state, bearer))
+        .layer(crate::logging::http())
 }

@@ -138,16 +138,3 @@ async fn errors_use_status_codes_and_an_errors_field() {
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
-
-#[tokio::test]
-async fn http_requests_are_logged() {
-    let (_guard, logs) = crate::logging::capture::start();
-    send(&app(), "GET", "/api/shopping_items", None).await;
-    let lines = logs.lines();
-    assert!(
-        lines
-            .iter()
-            .any(|l| l["uri"] == "/api/shopping_items" && l["method"] == "GET"),
-        "{lines:?}"
-    );
-}

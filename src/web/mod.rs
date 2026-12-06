@@ -93,6 +93,7 @@ pub fn router(state: WebState) -> Router {
     });
     router
         .layer(middleware::from_fn(session::same_origin))
+        .layer(crate::logging::http())
         .with_state(state)
 }
 
