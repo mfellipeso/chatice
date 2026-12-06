@@ -7,6 +7,16 @@ const send = (url, method, body) => fetch(url, { method, headers: JSON_HEADERS, 
 const fetchPage = async () => new DOMParser().parseFromString(await fetch(location.href).then((r) => r.text()), "text/html");
 // A row's key fields: data-key, space-separated, default "item".
 const keys = (row) => (row.dataset.key || "item").split(" ");
+// Server errors are English and technical: the details go in el's tooltip; the returned text is
+// one plain sentence in the user's language when plain, else the details.
+const failure = (el, reply, res, plain) => {
+  el.title = (reply.errors || [res.statusText]).join(" · ");
+  return (plain && document.body.dataset.invalid) || el.title;
+};
+// Replaces el with its freshly rendered version, unless it is being edited.
+const swap = (el, fresh) => {
+  if (el && fresh && !el.querySelector(".cell input") && !el.contains(document.activeElement)) el.replaceWith(fresh);
+};
 
 document.addEventListener("submit", async (event) => {
   const form = event.target;
@@ -36,9 +46,8 @@ document.addEventListener("submit", async (event) => {
   const p = document.createElement("p");
   p.className = "form-errors error";
   p.setAttribute("role", "alert");
-  p.title = (reply.errors || [res.statusText]).join(" · ");
-  // 422 is a value the server could not take (technical English); other errors arrive in words.
-  p.textContent = "✗ " + (res.status === 422 && document.body.dataset.invalid ? document.body.dataset.invalid : p.title);
+  // 422 is a value the server could not take; other errors arrive in words.
+  p.textContent = "✗ " + failure(p, reply, res, res.status === 422);
   form.append(p);
 });
 
@@ -110,9 +119,7 @@ async function closeCell(cell, value) {
     created();
     // Shown under the cell (not only as a tooltip), so it is visible on touch screens too.
     cell.classList.add("invalid");
-    // Server messages are English and technical; people get one plain sentence in their language.
-    cell.title = (reply.errors || [res.statusText]).join(" · ");
-    cell.dataset.error = document.body.dataset.invalid || cell.title;
+    cell.dataset.error = failure(cell, reply, res, true);
     if (method === "PATCH") show(cell.dataset.shown);
     return;
   }
@@ -143,9 +150,6 @@ async function closeCell(cell, value) {
 // defaults such as today's date, the open-link button). Whatever is being edited stays.
 async function refreshRow(row) {
   const doc = await fetchPage();
-  const swap = (el, fresh) => {
-    if (el && fresh && !el.querySelector(".cell input") && !el.contains(document.activeElement)) el.replaceWith(fresh);
-  };
   swap(document.querySelector("main .hero"), doc.querySelector("main .hero"));
   const titles = doc.querySelectorAll("main .pane-title");
   document.querySelectorAll("main .pane-title").forEach((t, i) => swap(t, titles[i]));
@@ -157,8 +161,6 @@ async function refreshRow(row) {
   }
 }
 
-// After a change, swap in the page's new <main> instead of reloading: the scroll position
-// stays, and focus returns to the same control (matched by its form's action and method).
 // The month filter shows its field only when the URL picked a month; otherwise just the icon.
 function markMonth() {
   const picked = !!new URLSearchParams(location.search).get("month");
@@ -166,6 +168,8 @@ function markMonth() {
 }
 markMonth();
 
+// After a change, swap in the page's new <main> instead of reloading: the scroll position
+// stays, and focus returns to the same control (matched by its form's action and method).
 async function refresh(form) {
   const main = (await fetchPage()).querySelector("main");
   if (!main) return location.reload();
@@ -249,8 +253,7 @@ async function syncRows(tbody, focusRow) {
       if (cell) row.querySelector(".check-cell")?.replaceWith(cell);
       move(row);
     }
-    const totals = doc.querySelector(".totals");
-    if (totals) document.querySelector(".totals")?.replaceWith(totals);
+    swap(document.querySelector(".totals"), doc.querySelector(".totals"));
   };
   // Keep focus on the toggled row's check, which the update replaces.
   const refocus = () => focusRow?.querySelector(".check")?.focus({ preventScroll: true });
@@ -266,3 +269,25 @@ async function syncRows(tbody, focusRow) {
     }
   refocus();
 }
+
+// Two-state theme toggle: "system" or the opposite of what the system shows, stored literally.
+// The inline script in <head> applies the stored value before first paint.
+const meta = document.querySelector('meta[name="color-scheme"]');
+const button = document.querySelector(".theme-toggle");
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+const system = () => (systemDark.matches ? "dark" : "light");
+const rendered = () => (meta.content === "light dark" ? system() : meta.content);
+const apply = (stored) => (meta.content = stored ?? "light dark");
+
+if (button) {
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    const target = rendered() === "dark" ? "light" : "dark";
+    const stored = target === system() ? null : target;
+    try {
+      stored ? localStorage.setItem("color-scheme", stored) : localStorage.removeItem("color-scheme");
+    } catch {}
+    apply(stored);
+  });
+}
+addEventListener("storage", (e) => e.key === "color-scheme" && apply(e.newValue));

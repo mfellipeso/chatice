@@ -70,13 +70,6 @@ pub fn router(state: WebState) -> Router {
         .route("/admin/users", post(admin::create_user))
         .route("/admin/whatsapp", get(admin::whatsapp))
         .route(
-            "/static/theme.js",
-            asset(
-                "text/javascript; charset=utf-8",
-                include_bytes!("../../static/theme.js"),
-            ),
-        )
-        .route(
             "/.well-known/oauth-protected-resource",
             get(oauth::protected_resource),
         )

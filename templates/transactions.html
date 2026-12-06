@@ -11,7 +11,7 @@
 {% block content %}
 <section class="hero split">
   <div>
-    <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><span aria-current="page">{{ tr.t("ledger.title") }}</span></nav>
+    {% call ui::crumbs(tr, "", "", tr.t("ledger.title")) %}{% endcall %}
     <h1 class="display">{{ tr.t("ledger.title") }}</h1>
   </div>
   <div class="hero-side">
@@ -27,7 +27,7 @@
     <div class="pane-toolbar">
       {% call ui::month(tr, month, q, filter) %}{% endcall %}
       {% call ui::tools(tr, q, filter, month) %}{% endcall %}
-      <span data-add-row="new-entry-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
+      {% call ui::new_btn(tr, "new-entry-row") %}{% endcall %}
     </div>
     {% call ui::filters(tr, chips, filter) %}{% endcall %}
     <div class="table-wrap">
@@ -55,13 +55,13 @@
           <td class="dim">{% call ui::cell("category", tr.t("ledger.category"), "—", "", t.category.as_deref().unwrap_or(""), "") %}{% endcall %}</td>
           <td class="{% if let Some(d) = t.due_date %}{% if t.payable() && !t.paid && d.as_str() < today.as_str() %}warn{% else %}dim{% endif %}{% else %}dim{% endif %}">{% call ui::cell("due_date", tr.t("ledger.due_date"), "—", "", tr.date(t.due_date.as_deref().unwrap_or("")), "") %}{% endcall %}</td>
           <td class="num{% if t.incoming() %} ok{% endif %}">{% call ui::cell("amount", tr.t("ledger.amount"), "—", tr.decimal(t.amount.abs()), tr.money(t.amount.abs()), "money") %}{% endcall %}</td>
-          <td class="row-actions">{% let del = "{}: {}"|format(tr.t("ui.delete"), t.description) %}{% call ui::delete(url, del, "", "") %}{% endcall %}</td>
+          <td class="row-actions">{% call ui::row_delete(tr, url, t.description, "") %}{% endcall %}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
     </div>
-    <button type="button" class="add-row" data-add-row="new-entry-row">{% call ui::icon("plus") %}{% endcall %}{{ tr.t("ledger.new") }}</button>
+    {% call ui::add_row("new-entry-row", tr.t("ledger.new")) %}{% endcall %}
     <template id="new-entry-row">
       <tr data-create="/transactions" data-key="description">
         <td class="check-cell"></td>

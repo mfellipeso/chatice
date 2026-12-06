@@ -3,7 +3,7 @@
 {% block title %}{{ tr.t("shopping.title") }} · {{ tr.t("app.title") }}{% endblock %}
 {% block content %}
 <section class="hero">
-  <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><span aria-current="page">{{ tr.t("shopping.eyebrow") }}</span></nav>
+  {% call ui::crumbs(tr, "", "", tr.t("shopping.eyebrow")) %}{% endcall %}
   <h1 class="display">{{ tr.t("shopping.title") }}</h1>
 </section>
 <section class="block">
@@ -13,7 +13,7 @@
       {% call ui::month(tr, month, q, status) %}{% endcall %}
       {% call ui::tools(tr, q, status, month) %}{% endcall %}
       <form action="/shopping" data-method="POST" data-follow="true">
-        {% call ui::new_btn(tr) %}{% endcall %}
+        {% call ui::new_btn(tr, "") %}{% endcall %}
       </form>
     </div>
     {% call ui::filters(tr, chips, status) %}{% endcall %}

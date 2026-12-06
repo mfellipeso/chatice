@@ -4,7 +4,7 @@
 {% block content %}
 <section class="hero split">
   <div>
-    <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><span aria-current="page">{{ tr.t("wishes.title") }}</span></nav>
+    {% call ui::crumbs(tr, "", "", tr.t("wishes.title")) %}{% endcall %}
     <h1 class="display">{{ tr.t("wishes.title") }}</h1>
   </div>
   <div class="hero-side">
@@ -17,7 +17,7 @@
   <section class="pane" aria-labelledby="wishes-title">
     <h2 class="pane-title" id="wishes-title">{{ tr.t("wishes.all") }} <span class="dim">{{ wishes.len() }}</span></h2>
     <div class="pane-toolbar">
-      <span data-add-row="new-wish-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
+      {% call ui::new_btn(tr, "new-wish-row") %}{% endcall %}
     </div>
     <div class="table-wrap">
     <table class="rows">
@@ -37,14 +37,14 @@
           <td class="check-cell">{% let label = "{}: {}"|format(tr.t("wishes.bought"), w.item) %}{% call ui::check(url, "bought", !w.bought, w.bought, label) %}{% endcall %}</td>
           <td>{% call ui::cell("item", tr.t("wishes.item"), tr.t("wishes.item"), "", w.item, "ink") %}{% endcall %}</td>
           <td class="dim"><span class="name-cell">{% call ui::cell("link", tr.t("wishes.link"), "https://…", "", w.link.as_deref().unwrap_or(""), "link-cell") %}{% endcall %}{% if let Some(h) = w.href() %}<a class="open-btn" href="{{ h }}" target="_blank" rel="noopener noreferrer">{% call ui::icon("external") %}{% endcall %}{{ tr.t("ui.open") }}</a>{% endif %}</span></td>
-          <td class="num">{% if let Some(p) = w.price %}{% call ui::cell("price", tr.t("wishes.price"), "—", tr.decimal(p), tr.money(p), "money") %}{% endcall %}{% else %}{% call ui::cell("price", tr.t("wishes.price"), "—", "", "", "money") %}{% endcall %}{% endif %}</td>
-          <td class="row-actions">{% let del = "{}: {}"|format(tr.t("ui.delete"), w.item) %}{% call ui::delete(url, del, "", "") %}{% endcall %}</td>
+          <td class="num">{% call ui::money(tr, "price", tr.t("wishes.price"), w.price) %}{% endcall %}</td>
+          <td class="row-actions">{% call ui::row_delete(tr, url, w.item, "") %}{% endcall %}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
     </div>
-    <button type="button" class="add-row" data-add-row="new-wish-row">{% call ui::icon("plus") %}{% endcall %}{{ tr.t("wishes.new") }}</button>
+    {% call ui::add_row("new-wish-row", tr.t("wishes.new")) %}{% endcall %}
     <template id="new-wish-row">
       <tr data-create="/wishes">
         <td class="check-cell">{% call ui::check("", "bought", true, false, tr.t("wishes.bought")) %}{% endcall %}</td>

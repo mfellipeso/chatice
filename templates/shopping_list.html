@@ -4,7 +4,7 @@
 {% block content %}
 <section class="hero split" data-url="/shopping/{{ list.id }}">
   <div>
-    <nav class="eyebrow crumbs" aria-label="{{ tr.t("ui.breadcrumb") }}"><a href="/">{{ tr.t("nav.home") }}</a><a href="/shopping">{{ tr.t("shopping.title") }}</a><span aria-current="page">{{ tr.date(list.date) }}</span></nav>
+    {% call ui::crumbs(tr, "/shopping", tr.t("shopping.title"), tr.date(list.date)) %}{% endcall %}
     <h1 class="display{% if list.done %} struck{% endif %}">{% call ui::cell("name", tr.t("shopping.name"), tr.t("shopping.untitled"), "", list.name.as_deref().unwrap_or(""), "") %}{% endcall %}</h1>
     <div class="list-actions">
       <span class="small-link">{{ tr.t("shopping.date") }}: {% call ui::cell("date", tr.t("shopping.date"), "—", "", tr.date(list.date), "") %}{% endcall %}</span>
@@ -28,7 +28,7 @@
     <h2 class="pane-title" id="items-title">{{ tr.t("shopping.items") }} <span class="dim">{{ items.len() }}</span></h2>
     <div class="pane-toolbar">
       {% call ui::tools(tr, q, status, "") %}{% endcall %}
-      <span data-add-row="new-item-row">{% call ui::new_btn(tr) %}{% endcall %}</span>
+      {% call ui::new_btn(tr, "new-item-row") %}{% endcall %}
     </div>
     {% call ui::filters(tr, chips, status) %}{% endcall %}
     <div class="table-wrap">
@@ -50,14 +50,14 @@
           <td class="check-cell">{% let label = "{}: {}"|format(tr.t("shopping.bought"), i.item) %}{% if bought %}{% call ui::check(url, "status", "pending", true, label) %}{% endcall %}{% else %}{% call ui::check(url, "status", "bought", false, label) %}{% endcall %}{% endif %}</td>
           <td>{% call ui::cell("item", tr.t("shopping.item"), tr.t("shopping.item"), "", i.item, "ink") %}{% endcall %}</td>
           <td class="dim">{% call ui::cell("qty", tr.t("shopping.qty"), "—", "", i.qty.as_deref().unwrap_or(""), "") %}{% endcall %}</td>
-          <td class="num">{% if let Some(p) = i.price %}{% call ui::cell("price", tr.t("shopping.price"), "—", tr.decimal(p), tr.money(p), "money") %}{% endcall %}{% else %}{% call ui::cell("price", tr.t("shopping.price"), "—", "", "", "money") %}{% endcall %}{% endif %}</td>
-          <td class="row-actions">{% let del = "{}: {}"|format(tr.t("ui.delete"), i.item) %}{% call ui::delete(url, del, "", "") %}{% endcall %}</td>
+          <td class="num">{% call ui::money(tr, "price", tr.t("shopping.price"), i.price) %}{% endcall %}</td>
+          <td class="row-actions">{% call ui::row_delete(tr, url, i.item, "") %}{% endcall %}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
     </div>
-    <button type="button" class="add-row" data-add-row="new-item-row">{% call ui::icon("plus") %}{% endcall %}{{ tr.t("shopping.new_item") }}</button>
+    {% call ui::add_row("new-item-row", tr.t("shopping.new_item")) %}{% endcall %}
     <template id="new-item-row">
       <tr data-create="/shopping/{{ list.id }}/items">
         <td class="check-cell">{% call ui::check("", "status", "bought", false, tr.t("shopping.bought")) %}{% endcall %}</td>
