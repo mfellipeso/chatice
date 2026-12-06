@@ -99,11 +99,8 @@ pub async fn answer(
             if *linked {
                 lines
                     .push(i18n::t(&u.locale, "telegram.linked").replace("{name}", &u.display_name));
-            } else if let Some(code) =
-                db(agent, |c| contacts::issue_code(c, u.id, contacts::TELEGRAM))
-            {
-                info!(user = %u.username, "telegram code issued");
-                lines.push(chat::code_message(&u.locale, &u.username, &code));
+            } else if let Some(text) = db(agent, |c| chat::issue_code(c, u, contacts::TELEGRAM)) {
+                lines.push(text);
             }
         }
         if found.is_empty() {
@@ -123,31 +120,22 @@ pub async fn answer(
         from_me: from.is_bot,
         text: m.text.as_deref(),
     };
-    let user = || {
-        db(agent, |c| {
-            contacts::user(c, contacts::TELEGRAM, &telegram_id)
-        })
-    };
-    match chat::respond(agent, &message, allowed, user).await? {
+    let address = Some(telegram_id.as_str());
+    let text = match chat::respond(agent, &message, allowed, contacts::TELEGRAM, address).await? {
         Reply::Text(text) => {
-            Some(json!({"chat_id": chat_id, "text": html(&text), "parse_mode": "HTML"}))
+            return Some(json!({"chat_id": chat_id, "text": html(&text), "parse_mode": "HTML"}));
         }
-        Reply::Unregistered if message.is_group => {
-            info!(%chat, telegram_user = from.id, "unregistered sender");
-            Some(
-                json!({"chat_id": chat_id, "text": i18n::t(default_locale, "telegram.unregistered_group")}),
-            )
-        }
-        Reply::Unregistered => {
-            info!(%chat, telegram_user = from.id, "unregistered sender");
-            let button = json!({"text": i18n::t(default_locale, "telegram.share_button"), "request_contact": true});
-            Some(json!({
-                "chat_id": chat_id,
-                "text": i18n::t(default_locale, "telegram.share_phone"),
-                "reply_markup": {"keyboard": [[button]], "resize_keyboard": true, "one_time_keyboard": true},
-            }))
-        }
+        // The contact button works in private chats only.
+        Reply::Unregistered if message.is_group => "telegram.unregistered_group",
+        Reply::Unregistered => "telegram.share_phone",
+    };
+    let mut body = json!({"chat_id": chat_id, "text": i18n::t(default_locale, text)});
+    if !message.is_group {
+        let button = json!({"text": i18n::t(default_locale, "telegram.share_button"), "request_contact": true});
+        body["reply_markup"] =
+            json!({"keyboard": [[button]], "resize_keyboard": true, "one_time_keyboard": true});
     }
+    Some(body)
 }
 
 /// Bot API client. The token is part of every URL, so errors are logged without it.

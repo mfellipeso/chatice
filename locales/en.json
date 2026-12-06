@@ -259,7 +259,6 @@
   "pots.missing": "left:",
   "nav.more": "more",
   "admin.username_taken": "This username is already taken.",
-  "admin.phone_taken": "This phone already belongs to another user.",
   "admin.bad_phone": "Invalid phone: type the digits with the country code.",
   "home.no_category": "uncategorized",
   "ui.invalid": "Invalid value, check it and try again.",

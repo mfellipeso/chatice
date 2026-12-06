@@ -22,7 +22,7 @@
 <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" required>{% endmacro %}
 
 {# A chat phone with its confirmation state, for tables. #}
-{% macro contact(tr, k) %}{% if let Some(k) = k %}{{ k.phone }} {% if k.verified %}<span title="{{ tr.t("profile.verified") }}">✓</span>{% else %}<span class="dim">{{ tr.t("profile.unconfirmed") }}</span>{% endif %}{% else %}<span class="dim">—</span>{% endif %}{% endmacro %}
+{% macro contact(tr, k) %}{% if let Some(p) = k %}{{ p.phone }} {% call contact_state(tr, k) %}{% endcall %}{% else %}<span class="dim">—</span>{% endif %}{% endmacro %}
 
 {# Confirmation state shown next to a phone label. #}
 {% macro contact_state(tr, k) %}{% if let Some(k) = k %}{% if k.verified %}<span class="dim">✓ {{ tr.t("profile.verified") }}</span>{% else %}<span class="dim">{{ tr.t("profile.unconfirmed") }}</span>{% endif %}{% endif %}{% endmacro %}

@@ -2,8 +2,9 @@
 //! answered and produces the reply. Channels only carry messages and identify senders.
 
 use crate::agent::Agent;
-use crate::store::users::User;
-use tracing::info;
+use crate::store::{self, contacts, users::User};
+use rusqlite::Connection;
+use tracing::{error, info};
 
 /// The parts of an incoming message routing depends on.
 #[derive(Clone, Copy)]
@@ -49,11 +50,17 @@ fn route<'a>(
     }
 }
 
-/// The text carrying a phone confirmation code; it names the account it confirms.
-pub fn code_message(locale: &str, username: &str, code: &str) -> String {
-    crate::i18n::t(locale, "code.message")
-        .replace("{user}", username)
-        .replace("{code}", code)
+/// A confirmation code for the user's phone on `channel`, as the text that carries it (naming
+/// the account it confirms). None while a code went out a minute ago or once confirmed.
+pub fn issue_code(c: &Connection, user: &User, channel: &str) -> rusqlite::Result<Option<String>> {
+    let Some(code) = contacts::issue_code(c, user.id, channel)? else {
+        return Ok(None);
+    };
+    info!(user = %user.username, channel, "phone code issued");
+    let text = crate::i18n::t(&user.locale, "code.message")
+        .replace("{user}", &user.username)
+        .replace("{code}", &code);
+    Ok(Some(text))
 }
 
 /// What a channel sends back.
@@ -64,16 +71,31 @@ pub enum Reply {
     Unregistered,
 }
 
-/// Routes `m` and asks the agent; None when nothing should be sent.
+/// Routes `m` from `address` (a phone on WhatsApp, an account id on Telegram) and asks the
+/// agent; None when nothing should be sent.
 pub async fn respond(
     agent: &Agent,
     m: &Message<'_>,
     allowed: &[String],
-    user: impl FnOnce() -> Option<User>,
+    channel: &str,
+    address: Option<&str>,
 ) -> Option<Reply> {
+    let user = || {
+        store::with(&agent.db, |c| {
+            contacts::user(c, channel, address?).transpose()
+        })
+        .ok()?
+        .and_then(|r| {
+            r.inspect_err(|e| error!(error = %e, "sender lookup failed"))
+                .ok()
+        })
+    };
     match route(m, allowed, user) {
         Action::Ignore => None,
-        Action::Unregistered => Some(Reply::Unregistered),
+        Action::Unregistered => {
+            info!(chat = m.chat, channel, address, "unregistered sender");
+            Some(Reply::Unregistered)
+        }
         Action::Handle(text, u) => agent
             .handle(
                 m.chat,
@@ -112,25 +134,48 @@ mod tests {
         let (url, _) =
             crate::agent::tests::fake(|_| json!({"role": "assistant", "content": "done"})).await;
         let agent = crate::agent::tests::agent(url);
+        store::with(&agent.db, |c| {
+            let ana = crate::store::users::create(
+                c,
+                crate::store::users::NewUser {
+                    username: "ana",
+                    display_name: "Ana",
+                    locale: "en",
+                },
+            )
+            .unwrap();
+            contacts::set(c, ana.id, contacts::WHATSAPP, "5511987654321").unwrap();
+            let text = issue_code(c, &ana, contacts::WHATSAPP).unwrap().unwrap();
+            assert!(text.contains("@ana"), "{text}");
+            let code: String = text.chars().filter(char::is_ascii_digit).collect();
+            assert!(contacts::confirm(c, ana.id, contacts::WHATSAPP, &code).unwrap());
+        })
+        .unwrap();
         let dm = Message {
             chat: "dm",
             is_group: false,
             from_me: false,
             text: Some("coffee 5"),
         };
+        let wa = contacts::WHATSAPP;
         assert_eq!(
-            respond(&agent, &dm, &[], ana).await,
+            respond(&agent, &dm, &[], wa, Some("551187654321")).await,
             Some(Reply::Text("done".into()))
         );
-        assert_eq!(
-            respond(&agent, &dm, &[], || None).await,
-            Some(Reply::Unregistered)
-        );
+        for unknown in [Some("5511900000000"), None] {
+            assert_eq!(
+                respond(&agent, &dm, &[], wa, unknown).await,
+                Some(Reply::Unregistered)
+            );
+        }
         let mine = Message {
             from_me: true,
             ..dm
         };
-        assert_eq!(respond(&agent, &mine, &[], ana).await, None);
+        assert_eq!(
+            respond(&agent, &mine, &[], wa, Some("551187654321")).await,
+            None
+        );
     }
 
     #[test]

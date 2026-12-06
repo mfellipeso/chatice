@@ -1,12 +1,28 @@
 //! Each user's phone per chat channel (WhatsApp, Telegram), confirmed with a 6-digit code sent
 //! through that channel. Only verified contacts identify a sender.
 
-use super::users::{self, User, normalize_phone, phone_key};
+use super::users::{self, User};
 use rusqlite::{Connection, OptionalExtension};
 
 pub const WHATSAPP: &str = "whatsapp";
 pub const TELEGRAM: &str = "telegram";
 pub const CHANNELS: [&str; 2] = [WHATSAPP, TELEGRAM];
+
+/// Digits only.
+fn normalize_phone(raw: &str) -> String {
+    raw.chars().filter(char::is_ascii_digit).collect()
+}
+
+/// Matching key: Brazilian mobiles are stored without the 9th digit, because WhatsApp
+/// JIDs of older numbers omit it (55 + DDD + 8 digits).
+fn phone_key(digits: &str) -> String {
+    let is_br_mobile = digits.len() == 13 && digits.starts_with("55") && &digits[4..5] == "9";
+    if is_br_mobile {
+        format!("{}{}", &digits[..4], &digits[5..])
+    } else {
+        digits.to_string()
+    }
+}
 
 /// Wrong codes allowed before the code is void and a new one must be sent.
 const MAX_ATTEMPTS: i64 = 5;
@@ -36,7 +52,8 @@ pub fn of(c: &Connection, user_id: i64) -> rusqlite::Result<Contacts> {
         let (channel, contact) = row?;
         match channel.as_str() {
             WHATSAPP => all.whatsapp = Some(contact),
-            _ => all.telegram = Some(contact),
+            TELEGRAM => all.telegram = Some(contact),
+            _ => {}
         }
     }
     Ok(all)
@@ -85,9 +102,7 @@ pub fn set(c: &Connection, user_id: i64, channel: &str, raw: &str) -> Result<boo
 /// A fresh 6-digit code for the user's unconfirmed contact on `channel`, valid for 15 minutes.
 /// None when confirmed already or a code went out less than a minute ago.
 pub fn issue_code(c: &Connection, user_id: i64, channel: &str) -> rusqlite::Result<Option<String>> {
-    let mut bytes = [0u8; 4];
-    getrandom::fill(&mut bytes).expect("OS random number generator unavailable");
-    let code = format!("{:06}", u32::from_le_bytes(bytes) % 1_000_000);
+    let code = crate::auth::random_code();
     let issued = c.execute(
         "UPDATE contacts SET code_hash = ?1, code_expires_at = datetime('now', '+15 minutes'),
          code_attempts = 0 WHERE user_id = ?2 AND channel = ?3 AND verified = 0
@@ -136,14 +151,16 @@ pub fn confirm(c: &Connection, user_id: i64, channel: &str, code: &str) -> rusql
 
 /// The user behind a verified contact: `address` is a phone on WhatsApp, a user id on Telegram.
 pub fn user(c: &Connection, channel: &str, address: &str) -> rusqlite::Result<Option<User>> {
-    let key = match channel {
-        WHATSAPP => phone_key(&normalize_phone(address)),
-        _ => address.to_string(),
+    let (column, key) = match channel {
+        WHATSAPP => ("phone_key", phone_key(&normalize_phone(address))),
+        _ => ("chat_id", address.to_string()),
     };
     users::one(
         c,
-        "JOIN contacts k ON k.user_id = users.id WHERE k.channel = ?1 AND k.verified = 1
-         AND ?2 = CASE k.channel WHEN 'telegram' THEN k.chat_id ELSE k.phone_key END",
+        &format!(
+            "JOIN contacts k ON k.user_id = users.id
+             WHERE k.channel = ?1 AND k.verified = 1 AND k.{column} = ?2"
+        ),
         (channel, key),
     )
 }
@@ -205,6 +222,16 @@ mod tests {
         )
         .unwrap();
         (c, ana)
+    }
+
+    #[test]
+    fn phone_normalization() {
+        assert_eq!(normalize_phone("+55 (11) 98765-4321"), "5511987654321");
+        assert_eq!(phone_key("5511987654321"), "551187654321");
+        assert_eq!(phone_key("551187654321"), "551187654321");
+        // Landlines and foreign numbers are left alone.
+        assert_eq!(phone_key("551133334444"), "551133334444");
+        assert_eq!(phone_key("15551234567"), "15551234567");
     }
 
     #[test]

@@ -31,6 +31,13 @@ pub fn verify_dummy(password: &str) {
     );
 }
 
+/// Six random decimal digits, for codes people type.
+pub fn random_code() -> String {
+    let mut bytes = [0u8; 4];
+    getrandom::fill(&mut bytes).expect("OS random number generator unavailable");
+    format!("{:06}", u32::from_le_bytes(bytes) % 1_000_000)
+}
+
 /// 256-bit random token, hex encoded.
 pub fn random_token() -> String {
     let mut bytes = [0u8; 32];

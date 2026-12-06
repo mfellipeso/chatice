@@ -259,7 +259,6 @@
   "pots.missing": "faltam",
   "nav.more": "mais",
   "admin.username_taken": "Esse usuário já existe.",
-  "admin.phone_taken": "Esse telefone já é de outro usuário.",
   "admin.bad_phone": "Telefone inválido: digite os números com o código do país.",
   "home.no_category": "sem categoria",
   "ui.invalid": "Valor inválido, confira e tente de novo.",

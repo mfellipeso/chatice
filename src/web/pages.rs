@@ -660,13 +660,10 @@ fn whatsapp_code(c: &Connection, user: &users::User) -> Result<Option<Outgoing>,
     else {
         return Ok(None);
     };
-    let code = contacts::issue_code(c, user.id, contacts::WHATSAPP).map_err(|e| e.to_string())?;
-    Ok(code.map(|code| {
-        info!(user = %user.username, "whatsapp code issued");
-        Outgoing {
-            phone: contact.phone,
-            text: crate::chat::code_message(&user.locale, &user.username, &code),
-        }
+    let text = crate::chat::issue_code(c, user, contacts::WHATSAPP).map_err(|e| e.to_string())?;
+    Ok(text.map(|text| Outgoing {
+        phone: contact.phone,
+        text,
     }))
 }
 
@@ -777,8 +774,6 @@ pub async fn resend_code(State(state): State<WebState>, headers: HeaderMap) -> P
 pub(super) fn user_error_key(e: &str, fallback: &'static str) -> &'static str {
     if e.contains("users.username") {
         "admin.username_taken"
-    } else if e.contains("phone_key") || e.contains("users.phone") {
-        "admin.phone_taken"
     } else if e.starts_with("invalid phone") {
         "admin.bad_phone"
     } else if e.contains("name is required") {

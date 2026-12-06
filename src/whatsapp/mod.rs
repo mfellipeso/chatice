@@ -6,7 +6,7 @@ use crate::agent::Agent;
 use crate::chat::{self, Reply};
 use crate::config::Config;
 use crate::i18n;
-use crate::store::{self, contacts};
+use crate::store::contacts;
 use link::{Link, LinkState};
 use std::sync::Arc;
 use tracing::{error, info, warn};
@@ -147,21 +147,11 @@ async fn on_message(ctx: MessageContext, agent: &Agent, allowed: &[String], defa
         from_me: source.is_from_me,
         text: ctx.message.text_content(),
     };
-    let user = || {
-        let phone = phone.as_deref()?;
-        store::with(&agent.db, |c| contacts::user(c, contacts::WHATSAPP, phone))
-            .ok()?
-            .inspect_err(|e| error!(error = %e, "user lookup failed"))
-            .ok()
-            .flatten()
-    };
-    let reply = match chat::respond(agent, &message, allowed, user).await {
+    let sender = phone.as_deref();
+    let reply = match chat::respond(agent, &message, allowed, contacts::WHATSAPP, sender).await {
         None => return,
         Some(Reply::Text(text)) => text,
-        Some(Reply::Unregistered) => {
-            info!(%chat, phone = phone.as_deref().unwrap_or("unknown"), "unregistered sender");
-            i18n::t(default_locale, "chat.unregistered")
-        }
+        Some(Reply::Unregistered) => i18n::t(default_locale, "chat.unregistered"),
     };
     if let Err(e) = ctx.reply(reply).await {
         error!(%chat, error = %e, "whatsapp send failed");

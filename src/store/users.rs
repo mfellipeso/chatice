@@ -22,22 +22,6 @@ pub struct NewUser<'a> {
     pub locale: &'a str,
 }
 
-/// Digits only.
-pub fn normalize_phone(raw: &str) -> String {
-    raw.chars().filter(char::is_ascii_digit).collect()
-}
-
-/// Matching key: Brazilian mobiles are stored without the 9th digit, because WhatsApp
-/// JIDs of older numbers omit it (55 + DDD + 8 digits).
-pub fn phone_key(digits: &str) -> String {
-    let is_br_mobile = digits.len() == 13 && digits.starts_with("55") && &digits[4..5] == "9";
-    if is_br_mobile {
-        format!("{}{}", &digits[..4], &digits[5..])
-    } else {
-        digits.to_string()
-    }
-}
-
 const COLUMNS: &str = "users.id, username, display_name, locale, pronouns";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<User> {
@@ -153,16 +137,6 @@ mod tests {
             display_name: "Ana",
             locale: "pt-BR",
         }
-    }
-
-    #[test]
-    fn phone_normalization() {
-        assert_eq!(normalize_phone("+55 (11) 98765-4321"), "5511987654321");
-        assert_eq!(phone_key("5511987654321"), "551187654321");
-        assert_eq!(phone_key("551187654321"), "551187654321");
-        // Landlines and foreign numbers are left alone.
-        assert_eq!(phone_key("551133334444"), "551133334444");
-        assert_eq!(phone_key("15551234567"), "15551234567");
     }
 
     #[test]
