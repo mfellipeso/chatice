@@ -80,12 +80,9 @@ pub fn create(c: &Connection, u: NewUser) -> Result<User, String> {
         (u.username, name, &phone, &key, u.locale),
     )
     .map_err(|e| e.to_string())?;
-    c.query_row(
-        &format!("SELECT {COLUMNS} FROM users WHERE id = ?1"),
-        [c.last_insert_rowid()],
-        row,
-    )
-    .map_err(|e| e.to_string())
+    get(c, c.last_insert_rowid())
+        .map_err(|e| e.to_string())?
+        .ok_or("user not found".into())
 }
 
 pub fn get(c: &Connection, id: i64) -> rusqlite::Result<Option<User>> {

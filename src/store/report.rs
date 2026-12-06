@@ -1,5 +1,6 @@
 //! Monthly report and the income-proportional split of shared expenses.
 
+use super::crud::rows;
 use super::resources::SPEND;
 use crate::domain::ReportQuery;
 use rusqlite::Connection;
@@ -8,11 +9,7 @@ use serde_json::{Value, json};
 pub fn report(c: &Connection, q: ReportQuery) -> Result<Value, String> {
     let m = &q.month;
     let money = |sql: &str| -> Result<Vec<(String, i64)>, String> {
-        let mut stmt = c.prepare(sql).map_err(|e| e.to_string())?;
-        let it = stmt
-            .query_map([m], |row| Ok((row.get(0)?, row.get(1)?)))
-            .map_err(|e| e.to_string())?;
-        it.collect::<Result<_, _>>().map_err(|e| e.to_string())
+        rows(c, sql, [m], |row| Ok((row.get(0)?, row.get(1)?)))
     };
     let month = "substr(date, 1, 7) = ?1";
     // Every expense of the month: day-to-day, bills (by due date), paid fixed bills and card

@@ -30,15 +30,27 @@ pub enum Action<'a> {
 }
 
 /// Decides what to do with a message. Groups must be in ALLOWED_CHATS; DMs are always open.
-pub fn route<'a>(m: &Message<'a>, allowed: &[String], user: Option<User>) -> Action<'a> {
+/// The sender is only looked up for messages that are not ignored.
+pub fn route<'a>(
+    m: &Message<'a>,
+    allowed: &[String],
+    user: impl FnOnce() -> Option<User>,
+) -> Action<'a> {
     let text = m.text.map(str::trim).filter(|t| !t.is_empty());
     let Some(text) = text else {
         return Action::Ignore;
     };
-    if m.from_me || (m.is_group && !allowed.iter().any(|c| c == m.chat)) {
+    if m.from_me {
         return Action::Ignore;
     }
-    match user {
+    if m.is_group && !allowed.iter().any(|c| c == m.chat) {
+        info!(
+            chat = m.chat,
+            "ignored message from a group not in ALLOWED_CHATS"
+        );
+        return Action::Ignore;
+    }
+    match user() {
         Some(user) => Action::Handle(text, user),
         None => Action::Unregistered,
     }
@@ -112,23 +124,15 @@ async fn on_message(ctx: MessageContext, agent: &Agent, allowed: &[String], defa
         .flatten()
         .find(|j| j.is_pn())
         .map(|j| j.user.to_string());
-    let user = match &phone {
-        Some(p) => agent.user_by_phone(p),
-        None => None,
-    };
     let message = Message {
         chat: &chat,
         is_group: source.is_group,
         from_me: source.is_from_me,
         text: ctx.message.text_content(),
     };
+    let user = || phone.as_deref().and_then(|p| agent.user_by_phone(p));
     let reply = match route(&message, allowed, user) {
-        Action::Ignore => {
-            if message.is_group && !allowed.contains(&chat) && !message.from_me {
-                info!(%chat, "ignored message from a group not in ALLOWED_CHATS");
-            }
-            return;
-        }
+        Action::Ignore => return,
         Action::Unregistered => {
             info!(%chat, phone = phone.as_deref().unwrap_or("unknown"), "unregistered sender");
             i18n::t(default_locale, "whatsapp.unregistered")
@@ -181,15 +185,11 @@ mod tests {
             text: Some("  coffee "),
         };
         assert_eq!(
-            route(&msg("group@g.us", true), &allowed(), ana()),
+            route(&msg("group@g.us", true), &allowed(), ana),
             Action::Handle("coffee", ana().unwrap())
         );
         assert_eq!(
-            route(
-                &msg("5511987654321@s.whatsapp.net", false),
-                &allowed(),
-                ana()
-            ),
+            route(&msg("5511987654321@s.whatsapp.net", false), &allowed(), ana),
             Action::Handle("coffee", ana().unwrap())
         );
     }
@@ -202,13 +202,13 @@ mod tests {
             from_me: false,
             text: Some("hi"),
         };
-        assert_eq!(route(&msg, &allowed(), None), Action::Unregistered);
+        assert_eq!(route(&msg, &allowed(), || None), Action::Unregistered);
         let dm = Message {
             chat: "x@s.whatsapp.net",
             is_group: false,
             ..msg
         };
-        assert_eq!(route(&dm, &allowed(), None), Action::Unregistered);
+        assert_eq!(route(&dm, &allowed(), || None), Action::Unregistered);
     }
 
     #[test]
@@ -226,12 +226,12 @@ mod tests {
                     ..base
                 },
                 &allowed(),
-                ana()
+                ana
             ),
             Action::Ignore
         );
         assert_eq!(
-            route(&Message { text: None, ..base }, &allowed(), ana()),
+            route(&Message { text: None, ..base }, &allowed(), ana),
             Action::Ignore
         );
         assert_eq!(
@@ -241,7 +241,7 @@ mod tests {
                     ..base
                 },
                 &allowed(),
-                None
+                || None
             ),
             Action::Ignore
         );
@@ -252,7 +252,7 @@ mod tests {
                     ..base
                 },
                 &allowed(),
-                None
+                || None
             ),
             Action::Ignore
         );
