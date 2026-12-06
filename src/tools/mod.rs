@@ -150,27 +150,25 @@ pub fn call(db: &Db, name: &str, input: Value) -> Result<Value, String> {
 }
 
 fn dispatch(db: &Db, name: &str, input: Value) -> Result<Value, String> {
-    let conn = db
-        .lock()
-        .map_err(|_| "database lock poisoned".to_string())?;
-    let c = &*conn;
+    store::with(db, |c| run(c, name, input))?
+}
+
+fn run(c: &rusqlite::Connection, name: &str, input: Value) -> Result<Value, String> {
     match name {
         "expenses_create" => create::<NewExpense>(c, &EXPENSES, input),
         "shopping_lists_create" => create::<NewShoppingList>(c, &SHOPPING_LISTS, input),
         "shopping_items_create" => store::add_item(c, args(input)?),
         "cards_create" => create::<NewCard>(c, &CARDS, input),
         "card_charges_create" => {
-            let a: NewCardCharge = args(input)?;
-            positive(a.amount)?;
-            store::insert(c, &CARD_CHARGES, &json!(a))
+            positive(input["amount"].as_f64())?;
+            create::<NewCardCharge>(c, &CARD_CHARGES, input)
         }
         "income_sources_list" => store::list_marked(c, &INCOME_SOURCES, args(input)?),
         "incomes_receive" | "fixed_bills_pay" => store::pay_fixed(c, args(input)?),
         "income_sources_create" => create::<NewIncomeSource>(c, &INCOME_SOURCES, input),
         "deposits_create" => {
-            let a: NewDeposit = args(input)?;
-            positive(a.amount)?;
-            store::insert(c, &DEPOSITS, &json!(a))
+            positive(input["amount"].as_f64())?;
+            create::<NewDeposit>(c, &DEPOSITS, input)
         }
         "balance" => store::balance(c, args::<BalanceQuery>(input)?.month),
         "overview" => store::overview(c, args::<BalanceQuery>(input)?.month),
@@ -182,7 +180,10 @@ fn dispatch(db: &Db, name: &str, input: Value) -> Result<Value, String> {
         "fixed_bills_list" => store::list_marked(c, &FIXED_BILLS, args(input)?),
         "fixed_bills_create" => create::<NewFixedBill>(c, &FIXED_BILLS, input),
         "wishes_create" => create::<NewWish>(c, &WISHES, input),
-        "transactions_create" => create::<NewTransaction>(c, &TRANSACTIONS, input),
+        "transactions_create" => {
+            let mut a: NewTransaction = args(input)?;
+            store::create_transaction(c, a.r#type.take(), &json!(a))
+        }
         "transactions_update" => store::update_transaction(c, args(input)?),
         "pots_create" => create::<NewPot>(c, &POTS, input),
         "pots_move" => store::move_pot(c, args(input)?),

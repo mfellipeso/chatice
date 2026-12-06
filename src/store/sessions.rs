@@ -74,9 +74,7 @@ mod tests {
     use super::*;
     use crate::store::users::{self, NewUser};
 
-    fn conn() -> Connection {
-        crate::store::migrations::test_conn()
-    }
+    use crate::store::migrations::test_conn as conn;
 
     #[test]
     fn create_lookup_delete() {

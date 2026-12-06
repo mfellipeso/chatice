@@ -39,13 +39,14 @@ pub fn system() -> &'static str {
 
 /// Slowly changing state: long-term memory and the rolling conversation summary.
 pub fn state(memory: &str, summary: Option<&str>) -> String {
-    let memory = if memory.trim().is_empty() {
-        "(empty)"
-    } else {
-        memory
-    };
+    let memory = or_empty(memory, "(empty)");
     let summary = summary.unwrap_or("(none)");
     format!("Long-term memory:\n{memory}\n\nSummary of the earlier conversation:\n{summary}")
+}
+
+/// `s`, or `empty` when it is blank.
+pub fn or_empty<'a>(s: &'a str, empty: &'a str) -> &'a str {
+    if s.trim().is_empty() { empty } else { s }
 }
 
 /// The stored form of a user turn.

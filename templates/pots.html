@@ -62,7 +62,7 @@
       </thead>
       <tbody>
         {% for m in moves %}
-        {% let name = self.pot_name(m.pot_id) %}
+        {% let name = m.pot.as_deref().unwrap_or("") %}
         <tr>
           <td class="day">{{ tr.date(m.date) }}</td>
           <th scope="row">{{ name }}<span class="move-date">{{ tr.date(m.date) }}</span></th>

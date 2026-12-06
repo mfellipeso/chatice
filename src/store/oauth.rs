@@ -138,23 +138,20 @@ pub fn refresh(
     refresh_token: &str,
     client_id: &str,
 ) -> rusqlite::Result<Option<Tokens>> {
+    let hash = sha256_hex(refresh_token);
     let live: Option<(String, i64)> = c
         .query_row(
             "SELECT client_id, user_id FROM oauth_tokens
              WHERE token_hash = ?1 AND kind = 'refresh' AND expires_at > datetime('now')",
-            [sha256_hex(refresh_token)],
+            [&hash],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
     match live {
         Some((client, user)) if client == client_id => {
             c.execute(
-                "DELETE FROM oauth_tokens WHERE token_hash = ?1",
-                [sha256_hex(refresh_token)],
-            )?;
-            c.execute(
-                "DELETE FROM oauth_tokens WHERE expires_at <= datetime('now')",
-                [],
+                "DELETE FROM oauth_tokens WHERE token_hash = ?1 OR expires_at <= datetime('now')",
+                [&hash],
             )?;
             issue_tokens(c, client_id, user).map(Some)
         }

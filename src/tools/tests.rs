@@ -722,6 +722,34 @@ fn deleting_a_fixed_bill_keeps_what_was_already_paid() {
 }
 
 #[test]
+fn transactions_create_takes_a_type() {
+    let db = db();
+    let t = call(
+        &db,
+        "transactions_create",
+        json!({"description": "gift", "amount": 50.0, "type": "income"}),
+    )
+    .unwrap();
+    assert_eq!(t["type"], "income", "{t}");
+    assert_eq!(t["kind"], "income", "{t}");
+    let t = call(
+        &db,
+        "transactions_create",
+        json!({"description": "pharmacy", "amount": 5.0, "type": "one_off"}),
+    )
+    .unwrap();
+    assert_eq!(t["type"], "one_off", "{t}");
+    assert!(
+        call(
+            &db,
+            "transactions_create",
+            json!({"amount": 1.0, "type": "saving"})
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn ledger_sorts_paid_bills_last() {
     let db = db();
     let bill = call(

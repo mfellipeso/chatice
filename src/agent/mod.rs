@@ -178,16 +178,8 @@ impl Agent {
         let memory = memory::read(&self.memory_path);
         let input = format!(
             "Current memory:\n{}\n\nNotes:\n{}\n\nConversation leaving the context:\n{transcript}",
-            if memory.trim().is_empty() {
-                "(empty)"
-            } else {
-                &memory
-            },
-            if index.is_empty() {
-                "(none)".to_string()
-            } else {
-                index.join("\n")
-            },
+            prompt::or_empty(&memory, "(empty)"),
+            prompt::or_empty(&index.join("\n"), "(none)"),
         );
         let mut messages = vec![
             Message::new("system", prompt::MAINTAIN),
@@ -296,11 +288,7 @@ impl Agent {
         &self,
         f: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>,
     ) -> Result<T, String> {
-        let c = self
-            .db
-            .lock()
-            .map_err(|_| "database lock poisoned".to_string())?;
-        f(&c).map_err(|e| e.to_string())
+        crate::store::with(&self.db, f)?.map_err(|e| e.to_string())
     }
 }
 
