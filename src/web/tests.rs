@@ -846,6 +846,7 @@ async fn ui_uses_the_system_fonts_without_a_font_cdn() {
     assert!(!page.body.contains("fonts.googleapis.com"));
     let css = get(&c.app, "/static/app.css", None).await;
     assert!(css.body.contains("--sans: -apple-system"));
+    assert!(!css.body.contains("--serif"), "one family: SF Pro everywhere");
 }
 
 #[tokio::test]
