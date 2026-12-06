@@ -7,6 +7,7 @@ use crate::store::{
     SHOPPING_ITEMS, SHOPPING_LISTS, TRANSACTIONS, WISHES,
 };
 use schemars::JsonSchema;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -37,7 +38,6 @@ Changing data:
 - overview gives one month at a glance: money in, what goes out (card bills, bills, fixed bills, spending), the expected spare money, the agenda of due days and paydays with their status, each card's bill and the last 6 months. Use it for questions like how the month is going.
 - Bills (boletos) are one-off bills to pay this month (description, amount, due_date); mark them paid with bills_update set={paid: true}. Fixed bills are monthly bills paid outside a card, e.g. internet by pix (name, amount, due_day, method); fixed_bills_list gives paid for a month (default the current one; filter month=YYYY-MM), and fixed_bills_pay {id, month, paid: true} marks a month paid. Use bills_create / bills_delete / bills_list and fixed_bills_create / fixed_bills_update / fixed_bills_delete / fixed_bills_list. Every list with dates also filters by month=YYYY-MM.
 - Wishes are things someone wants to buy (item, link, price seen): wishes_create, wishes_list, wishes_update (bought=true when bought), wishes_delete.
-- incomes_set stores a person's net income for a month (replaces the previous value).
 - To change or delete something (expenses_update, expenses_delete, shopping_items_update, shopping_items_delete, shopping_lists_update, shopping_lists_delete), list first to find its id. Never guess ids.
 - Store names and descriptions exactly as the user wrote them; never translate data.
 - Never invent numbers, items or ids: read them with the tools.";
@@ -52,7 +52,13 @@ fn schema<T: JsonSchema>() -> Value {
     serde_json::to_value(schemars::schema_for!(T)).unwrap()
 }
 
-pub fn specs() -> Vec<ToolSpec> {
+/// Every tool, built once.
+pub fn specs() -> &'static [ToolSpec] {
+    static SPECS: std::sync::OnceLock<Vec<ToolSpec>> = std::sync::OnceLock::new();
+    SPECS.get_or_init(build_specs)
+}
+
+fn build_specs() -> Vec<ToolSpec> {
     macro_rules! t {
         ($name:literal, $desc:literal, $ty:ty) => {
             ToolSpec {
@@ -273,7 +279,7 @@ pub fn specs() -> Vec<ToolSpec> {
     ]
 }
 
-fn args<T: DeserializeOwned>(v: Value) -> Result<T, String> {
+pub(crate) fn args<T: DeserializeOwned>(v: Value) -> Result<T, String> {
     serde_json::from_value(v).map_err(|e| format!("invalid arguments: {e}"))
 }
 
@@ -304,201 +310,87 @@ fn dispatch(db: &Db, name: &str, input: Value) -> Result<Value, String> {
         .map_err(|_| "database lock poisoned".to_string())?;
     let c = &*conn;
     match name {
-        "expenses_list" => store::list(c, &EXPENSES, args(input)?),
-        "expenses_create" => {
-            let a: NewExpense = args(input)?;
-            store::insert(
-                c,
-                &EXPENSES,
-                &[
-                    ("person", json!(a.person)),
-                    ("amount", json!(a.amount)),
-                    ("category", json!(a.category)),
-                    ("description", json!(a.description)),
-                    ("date", json!(a.date)),
-                    ("shared", json!(a.shared)),
-                ],
-            )
-        }
-        "expenses_update" => store::update(c, &EXPENSES, args(input)?),
-        "expenses_delete" => store::delete(c, &EXPENSES, args(input)?),
-        "shopping_lists_list" => store::list(c, &SHOPPING_LISTS, args(input)?),
+        "expenses_create" => store::insert(c, &EXPENSES, &fields(&row::<NewExpense>(input)?)),
         "shopping_lists_create" => {
-            let a: NewShoppingList = args(input)?;
-            store::insert(
-                c,
-                &SHOPPING_LISTS,
-                &[("name", json!(a.name)), ("date", json!(a.date))],
-            )
+            store::insert(c, &SHOPPING_LISTS, &fields(&row::<NewShoppingList>(input)?))
         }
-        "shopping_lists_update" => store::update(c, &SHOPPING_LISTS, args(input)?),
-        "shopping_lists_delete" => store::delete(c, &SHOPPING_LISTS, args(input)?),
-        "shopping_items_list" => store::list(c, &SHOPPING_ITEMS, args(input)?),
         "shopping_items_create" => store::add_item(c, args(input)?),
-        "shopping_items_update" => store::update(c, &SHOPPING_ITEMS, args(input)?),
-        "shopping_items_delete" => store::delete(c, &SHOPPING_ITEMS, args(input)?),
-        "cards_list" => store::list(c, &CARDS, args(input)?),
-        "cards_create" => {
-            let a: NewCard = args(input)?;
-            store::insert(
-                c,
-                &CARDS,
-                &[
-                    ("name", json!(a.name)),
-                    ("last4", json!(a.last4)),
-                    ("closing_day", json!(a.closing_day)),
-                    ("due_day", json!(a.due_day)),
-                    ("credit_limit", json!(a.credit_limit)),
-                ],
-            )
-        }
-        "cards_update" => store::update(c, &CARDS, args(input)?),
-        "cards_delete" => store::delete(c, &CARDS, args(input)?),
-        "card_charges_list" => store::list(c, &CARD_CHARGES, args(input)?),
+        "cards_create" => store::insert(c, &CARDS, &fields(&row::<NewCard>(input)?)),
         "card_charges_create" => {
             let a: NewCardCharge = args(input)?;
             positive(a.amount)?;
-            store::insert(
-                c,
-                &CARD_CHARGES,
-                &[
-                    ("card_id", json!(a.card_id)),
-                    ("description", json!(a.description)),
-                    ("amount", json!(a.amount)),
-                    ("installments", json!(a.installments)),
-                    ("date", json!(a.date)),
-                    ("category", json!(a.category)),
-                ],
-            )
+            store::insert(c, &CARD_CHARGES, &fields(&json!(a)))
         }
-        "card_charges_update" => store::update(c, &CARD_CHARGES, args(input)?),
-        "card_charges_delete" => store::delete(c, &CARD_CHARGES, args(input)?),
         "income_sources_list" => store::list_incomes(c, args(input)?),
-        "incomes_receive" => store::pay_fixed(c, args(input)?),
+        "incomes_receive" | "fixed_bills_pay" => store::pay_fixed(c, args(input)?),
         "income_sources_create" => {
-            let a: NewIncomeSource = args(input)?;
-            store::insert(
-                c,
-                &INCOME_SOURCES,
-                &[
-                    ("name", json!(a.name)),
-                    ("person", json!(a.person)),
-                    ("amount", json!(a.amount)),
-                    ("pay_day", json!(a.pay_day)),
-                ],
-            )
+            store::insert(c, &INCOME_SOURCES, &fields(&row::<NewIncomeSource>(input)?))
         }
-        "income_sources_update" => store::update(c, &INCOME_SOURCES, args(input)?),
-        "income_sources_delete" => store::delete(c, &INCOME_SOURCES, args(input)?),
-        "deposits_list" => store::list(c, &DEPOSITS, args(input)?),
         "deposits_create" => {
             let a: NewDeposit = args(input)?;
             positive(a.amount)?;
-            store::insert(
-                c,
-                &DEPOSITS,
-                &[
-                    ("description", json!(a.description)),
-                    ("amount", json!(a.amount)),
-                    ("person", json!(a.person)),
-                    ("date", json!(a.date)),
-                ],
-            )
+            store::insert(c, &DEPOSITS, &fields(&json!(a)))
         }
-        "deposits_update" => store::update(c, &DEPOSITS, args(input)?),
-        "deposits_delete" => store::delete(c, &DEPOSITS, args(input)?),
         "balance" => store::balance(c, args::<BalanceQuery>(input)?.month),
         "overview" => store::overview(c, args::<BalanceQuery>(input)?.month),
-        "bills_list" => store::list(c, &BILLS, args(input)?),
         "bills_create" => {
-            let a: NewBill = args(input)?;
-            store::insert(
-                c,
-                &BILLS,
-                &[
-                    ("description", json!(a.description)),
-                    ("amount", json!(a.amount)),
-                    (
-                        "due_date",
-                        json!(a.due_date.unwrap_or_else(|| {
-                            chrono::Local::now().format("%Y-%m-%d").to_string()
-                        })),
-                    ),
-                    ("category", json!(a.category)),
-                ],
-            )
+            let mut a: NewBill = args(input)?;
+            a.due_date
+                .get_or_insert_with(|| chrono::Local::now().format("%Y-%m-%d").to_string());
+            store::insert(c, &BILLS, &fields(&json!(a)))
         }
-        "bills_update" => store::update(c, &BILLS, args(input)?),
-        "bills_delete" => store::delete(c, &BILLS, args(input)?),
         "fixed_bills_list" => store::list_fixed(c, args(input)?),
-        "fixed_bills_pay" => store::pay_fixed(c, args(input)?),
         "fixed_bills_create" => {
-            let a: NewFixedBill = args(input)?;
-            store::insert(
-                c,
-                &FIXED_BILLS,
-                &[
-                    ("name", json!(a.name)),
-                    ("amount", json!(a.amount)),
-                    ("due_day", json!(a.due_day)),
-                    ("method", json!(a.method)),
-                ],
-            )
+            store::insert(c, &FIXED_BILLS, &fields(&row::<NewFixedBill>(input)?))
         }
-        "fixed_bills_update" => store::update(c, &FIXED_BILLS, args(input)?),
-        "fixed_bills_delete" => store::delete(c, &FIXED_BILLS, args(input)?),
-        "wishes_list" => store::list(c, &WISHES, args(input)?),
-        "wishes_create" => {
-            let a: NewWish = args(input)?;
-            store::insert(
-                c,
-                &WISHES,
-                &[
-                    ("item", json!(a.item)),
-                    ("link", json!(a.link)),
-                    ("price", json!(a.price)),
-                ],
-            )
-        }
-        "wishes_update" => store::update(c, &WISHES, args(input)?),
-        "wishes_delete" => store::delete(c, &WISHES, args(input)?),
-        "transactions_list" => store::list(c, &TRANSACTIONS, args(input)?),
+        "wishes_create" => store::insert(c, &WISHES, &fields(&row::<NewWish>(input)?)),
         "transactions_create" => {
-            let a: NewTransaction = args(input)?;
-            store::insert(
-                c,
-                &TRANSACTIONS,
-                &[
-                    ("description", json!(a.description)),
-                    ("amount", json!(a.amount)),
-                    ("date", json!(a.date)),
-                    ("due_date", json!(a.due_date)),
-                    ("category", json!(a.category)),
-                    ("person", json!(a.person)),
-                    ("method", json!(a.method)),
-                ],
-            )
+            store::insert(c, &TRANSACTIONS, &fields(&row::<NewTransaction>(input)?))
         }
         "transactions_update" => store::update_transaction(c, args(input)?),
-        "transactions_delete" => store::delete(c, &TRANSACTIONS, args(input)?),
-        "pots_list" => store::list(c, &POTS, args(input)?),
-        "pots_create" => {
-            let a: NewPot = args(input)?;
-            store::insert(
-                c,
-                &POTS,
-                &[
-                    ("name", json!(a.name)),
-                    ("target", json!(a.target)),
-                    ("target_date", json!(a.target_date)),
-                ],
-            )
-        }
-        "pots_update" => store::update(c, &POTS, args(input)?),
-        "pots_delete" => store::delete(c, &POTS, args(input)?),
+        "pots_create" => store::insert(c, &POTS, &fields(&row::<NewPot>(input)?)),
         "pots_move" => store::move_pot(c, args(input)?),
         "cards_pay" => store::pay_card(c, args(input)?),
         "report" => store::report(c, args(input)?),
-        _ => Err(format!("unknown tool: {name}")),
+        // Plain CRUD: {resource}_list, _update and _delete.
+        _ => {
+            let unknown = || format!("unknown tool: {name}");
+            let (prefix, op) = name.rsplit_once('_').ok_or_else(unknown)?;
+            let r = match prefix {
+                "expenses" => &EXPENSES,
+                "shopping_lists" => &SHOPPING_LISTS,
+                "shopping_items" => &SHOPPING_ITEMS,
+                "cards" => &CARDS,
+                "card_charges" => &CARD_CHARGES,
+                "income_sources" => &INCOME_SOURCES,
+                "deposits" => &DEPOSITS,
+                "bills" => &BILLS,
+                "fixed_bills" => &FIXED_BILLS,
+                "wishes" => &WISHES,
+                "transactions" => &TRANSACTIONS,
+                "pots" => &POTS,
+                _ => return Err(unknown()),
+            };
+            match op {
+                "list" => store::list(c, r, args(input)?),
+                "update" => store::update(c, r, args(input)?),
+                "delete" => store::delete(c, r, args(input)?),
+                _ => Err(unknown()),
+            }
+        }
     }
+}
+
+/// Validates the input as `T` and gives it back as JSON: the columns of a `New*` insert.
+fn row<T: DeserializeOwned + Serialize>(input: Value) -> Result<Value, String> {
+    Ok(json!(args::<T>(input)?))
+}
+
+/// The (field, value) pairs of a JSON object; `store::insert` skips the nulls.
+fn fields(v: &Value) -> Vec<(&str, Value)> {
+    v.as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, v)| (k.as_str(), v.clone()))
+        .collect()
 }

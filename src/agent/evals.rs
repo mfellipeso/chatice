@@ -51,12 +51,7 @@ fn cases(month: &str) -> Vec<Case> {
             message: "I got 750 from a freelance job today",
             seed: vec![],
             expect: vec![("deposits_create", json!({"amount": 750.0}))],
-            forbid: vec![
-                "income_sources_create",
-                "incomes_set",
-                "memory_write",
-                "note_write",
-            ],
+            forbid: vec!["income_sources_create", "memory_write", "note_write"],
         },
         Case {
             name: "card purchase in installments is one charge with the total",
