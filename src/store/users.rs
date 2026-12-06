@@ -170,9 +170,7 @@ pub fn find_by_phone(c: &Connection, raw: &str) -> rusqlite::Result<Option<User>
 mod tests {
     use super::*;
 
-    fn conn() -> Connection {
-        crate::store::migrations::test_conn()
-    }
+    use crate::store::migrations::test_conn as conn;
 
     fn ana(phone: Option<&str>) -> NewUser<'_> {
         NewUser {

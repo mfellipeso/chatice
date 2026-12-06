@@ -1,7 +1,7 @@
 //! One month at a glance for the home page: money in, where it goes, what is due when.
 
 use super::crud::{brl, list, rows};
-use super::fixed::{current_month, month_or_current};
+use super::fixed::month_or_current;
 use super::resources::{BILL, CARD_BILL, CARD_USED, POTS, SPEND};
 use crate::domain::ListQuery;
 use rusqlite::{Connection, params};
@@ -15,8 +15,13 @@ fn name(i: i64) -> String {
     format!("{:04}-{:02}", (i - 1) / 12, (i - 1) % 12 + 1)
 }
 
+/// "YYYY-MM" moved by `n` months.
+pub fn month_shift(m: &str, n: i64) -> String {
+    name(index(m) + n)
+}
+
 pub fn overview(c: &Connection, month: Option<String>) -> Result<Value, String> {
-    let now = current_month();
+    let now = super::conversation::today()[..7].to_string();
     let m = month_or_current(month)?;
     let today = chrono::Datelike::day(&chrono::Local::now()) as i64;
     // A day of month m that has already passed (every day of a past month).

@@ -10,30 +10,18 @@ use std::collections::HashMap;
 
 /// "YYYY-MM", or an error naming the bad value.
 pub fn month(m: &str) -> Result<&str, String> {
-    let b = m.as_bytes();
-    let ok = b.len() == 7
-        && b[4] == b'-'
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| i == 4 || c.is_ascii_digit())
-        && (1..=12).contains(&m[5..].parse::<u8>().unwrap_or(0))
-        && m[..4] >= *"1900";
-    if ok {
+    if m.len() == 7 && chrono::NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").is_ok() {
         Ok(m)
     } else {
         Err(format!("invalid month: {m} (use YYYY-MM)"))
     }
 }
 
-pub fn current_month() -> String {
-    chrono::Local::now().format("%Y-%m").to_string()
-}
-
 /// The given month, validated, or this month.
 pub(super) fn month_or_current(m: Option<String>) -> Result<String, String> {
     match m {
         Some(m) => Ok(month(&m)?.to_string()),
-        None => Ok(current_month()),
+        None => Ok(super::conversation::today()[..7].to_string()),
     }
 }
 
@@ -62,21 +50,31 @@ pub fn list_marked(c: &Connection, r: &Resource, mut q: ListQuery) -> Result<Val
 
 /// Marks (or unmarks) one month of a fixed bill paid or of a monthly income received.
 pub fn pay(c: &Connection, p: FixedPayment) -> Result<Value, String> {
-    let m = month(&p.month)?;
     // Paid this month: dated today. Another month: on its due day, capped at 28 so it never
     // spills into the next month.
-    let sql = if p.paid {
+    mark(
+        c,
+        p,
         "INSERT OR IGNORE INTO transactions
             (kind, recurrence_id, recurrence_month, amount_cents, description, method, category, person, date, paid_at)
          SELECT kind, id, ?2, amount_cents, description, method, category, person,
             CASE WHEN ?2 = strftime('%Y-%m', 'now', 'localtime') THEN date('now', 'localtime')
                 ELSE ?2 || '-' || printf('%02d', MIN(COALESCE(day, 1), 28)) END,
             date('now', 'localtime')
-         FROM recurrences WHERE id = ?1"
-    } else {
-        "DELETE FROM transactions WHERE recurrence_id = ?1 AND recurrence_month = ?2"
-    };
-    c.execute(sql, params![p.id, m])
+         FROM recurrences WHERE id = ?1",
+        "DELETE FROM transactions WHERE recurrence_id = ?1 AND recurrence_month = ?2",
+    )
+}
+
+/// Runs `insert` (paid) or `delete` (unpaid) with (id, month).
+pub(super) fn mark(
+    c: &Connection,
+    p: FixedPayment,
+    insert: &str,
+    delete: &str,
+) -> Result<Value, String> {
+    let m = month(&p.month)?;
+    c.execute(if p.paid { insert } else { delete }, params![p.id, m])
         .map_err(|e| e.to_string())?;
     Ok(json!({"id": p.id, "month": m, "paid": p.paid}))
 }

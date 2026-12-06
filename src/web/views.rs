@@ -180,7 +180,8 @@ pub struct Txn {
     pub description: String,
     pub category: Option<String>,
     pub installments: i64,
-    pub pot_id: Option<i64>,
+    /// The pot of a piggy-bank move.
+    pub pot: Option<String>,
 }
 
 impl Txn {
@@ -193,7 +194,7 @@ impl Txn {
     }
     /// One-off, bill and income entries can switch between those three types.
     pub fn retypable(&self) -> bool {
-        matches!(self.kind.as_str(), "one_off" | "bill" | "income")
+        crate::store::RETYPABLE.contains(&self.kind.as_str())
     }
     /// Money in (income, money taken out of a pot) shows as positive.
     pub fn incoming(&self) -> bool {
@@ -282,17 +283,6 @@ pub struct PotsPage {
     pub pots: Vec<Pot>,
     pub moves: Vec<Txn>,
     pub total: f64,
-}
-
-impl PotsPage {
-    /// The pot's current name, so moves follow a rename.
-    pub fn pot_name(&self, id: &Option<i64>) -> String {
-        self.pots
-            .iter()
-            .find(|p| Some(p.id) == *id)
-            .map(|p| p.name.clone())
-            .unwrap_or_default()
-    }
 }
 
 #[derive(Template)]

@@ -39,11 +39,10 @@ impl WebState {
         &self,
         f: impl FnOnce(&Connection) -> Result<T, E>,
     ) -> Result<T, Response> {
-        let c = self
-            .db
-            .lock()
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
-        f(&c).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        crate::store::with(&self.db, f)
+            .ok()
+            .and_then(Result::ok)
+            .ok_or_else(|| StatusCode::INTERNAL_SERVER_ERROR.into_response())
     }
 }
 

@@ -41,6 +41,16 @@ pub const PLAIN: Resource = Resource {
     fixed: &[],
 };
 
+impl Resource {
+    /// The column behind a public field name.
+    pub fn col(&self, f: &str) -> Result<&(&'static str, &'static str, Kind, bool), String> {
+        self.cols
+            .iter()
+            .find(|c| c.0 == f)
+            .ok_or(format!("unknown field: {f}"))
+    }
+}
+
 pub(crate) fn cents(v: f64) -> i64 {
     (v * 100.0).round() as i64
 }
@@ -62,9 +72,7 @@ fn to_sql(kind: Kind, v: &Value) -> Result<Sql, String> {
         (_, Value::Null) => Sql::Null,
         (Kind::Money, Value::Number(n)) => Sql::Integer(cents(n.as_f64().unwrap_or_default())),
         (Kind::Bool, Value::Bool(b)) => Sql::Integer(*b as i64),
-        (Kind::Stamp, Value::Bool(true)) => {
-            Sql::Text(chrono::Local::now().format("%Y-%m-%d").to_string())
-        }
+        (Kind::Stamp, Value::Bool(true)) => Sql::Text(super::conversation::today()),
         (Kind::Stamp, Value::Bool(false)) => Sql::Null,
         (Kind::Int, Value::Number(n)) if n.is_i64() => Sql::Integer(n.as_i64().unwrap()),
         (Kind::Text, Value::String(s)) => Sql::Text(s.clone()),
@@ -96,7 +104,7 @@ fn json_rows(
     let names: Vec<String> = stmt.column_names().map(|s| s.to_string()).collect();
     let kinds: Vec<Kind> = names
         .iter()
-        .map(|n| r.cols.iter().find(|c| c.0 == n).map_or(Kind::Text, |c| c.2))
+        .map(|n| r.col(n).map_or(Kind::Text, |c| c.2))
         .collect();
     let mut q = stmt
         .query(params_from_iter(params))
@@ -123,16 +131,10 @@ fn json_rows(
 }
 
 pub fn list(c: &Connection, r: &Resource, q: ListQuery) -> Result<Value, String> {
-    let col = |f: &str| {
-        r.cols
-            .iter()
-            .find(|c| c.0 == f)
-            .ok_or(format!("unknown field: {f}"))
-    };
     let select = match q.fields.as_deref().filter(|f| !f.trim().is_empty()) {
         Some(f) => f
             .split(',')
-            .map(|f| col(f.trim()).map(select_expr))
+            .map(|f| r.col(f.trim()).map(select_expr))
             .collect::<Result<Vec<_>, _>>()?,
         None => r.cols.iter().map(select_expr).collect(),
     }
@@ -175,7 +177,7 @@ pub fn list(c: &Connection, r: &Resource, q: ListQuery) -> Result<Value, String>
             Some(f) => (f, "DESC"),
             None => (key, "ASC"),
         };
-        let c = col(field)?;
+        let c = r.col(field)?;
         let nocase = if c.2 == Kind::Text {
             " COLLATE NOCASE"
         } else {
@@ -225,11 +227,7 @@ pub fn insert(c: &Connection, r: &Resource, values: &Value) -> Result<Value, Str
         if v.is_null() {
             continue;
         }
-        let col = r
-            .cols
-            .iter()
-            .find(|c| c.0 == field)
-            .ok_or(format!("unknown field: {field}"))?;
+        let col = r.col(field)?;
         cols.push(col.1);
         params.push(to_sql(col.2, v)?);
     }
@@ -261,9 +259,9 @@ pub fn update(c: &Connection, r: &Resource, u: Update) -> Result<Value, String> 
     let mut params = vec![];
     for (field, v) in &u.set {
         let col = r
-            .cols
-            .iter()
-            .find(|c| c.0 == field && c.3)
+            .col(field)
+            .ok()
+            .filter(|c| c.3)
             .ok_or(format!("field not writable: {field}"))?;
         sets.push(format!("{} = ?", col.1));
         params.push(to_sql(col.2, v)?);

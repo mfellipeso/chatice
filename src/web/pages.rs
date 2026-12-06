@@ -218,11 +218,7 @@ pub struct Filter {
 
 /// The month before and after "YYYY-MM".
 fn around(month: &str) -> (String, String) {
-    let y: i32 = month[..4].parse().unwrap_or(2000);
-    let m: i32 = month[5..].parse().unwrap_or(1);
-    let i = y * 12 + m - 1;
-    let name = |i: i32| format!("{:04}-{:02}", i / 12, i % 12 + 1);
-    (name(i - 1), name(i + 1))
+    (store::month_shift(month, -1), store::month_shift(month, 1))
 }
 
 pub async fn home(

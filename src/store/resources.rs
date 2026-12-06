@@ -45,6 +45,12 @@ pub const TRANSACTIONS: Resource = Resource {
         ("card_id", "card_id", Kind::Int, false),
         ("installments", "installments", Kind::Int, false),
         ("pot_id", "pot_id", Kind::Int, false),
+        (
+            "pot",
+            "(SELECT name FROM pots WHERE pots.id = transactions.pot_id)",
+            Kind::Text,
+            false,
+        ),
         ("created_at", "created_at", Kind::Text, false),
     ],
     search: &["description", "category", "person"],

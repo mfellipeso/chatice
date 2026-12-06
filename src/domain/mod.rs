@@ -193,6 +193,8 @@ pub struct NewTransaction {
     pub person: Option<String>,
     /// pix, boleto, debit, cash, ...
     pub method: Option<String>,
+    /// one_off (default), bill or income.
+    pub r#type: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

@@ -108,9 +108,6 @@ async function closeCell(cell, value) {
     body = draft;
     row.creating = new Promise((resolve) => { created = resolve; });
   }
-  // A drafted type is set with its own PATCH once the row exists.
-  const { type, ...rest } = body;
-  if (method === "POST") body = rest;
   show(value);
   const res = await send(url, method, body);
   const reply = await res.json().catch(() => ({ errors: [res.statusText] }));
@@ -128,7 +125,6 @@ async function closeCell(cell, value) {
   if (method === "POST") {
     row.dataset.url = url + "/" + data.id;
     delete row.draft;
-    if (type && type !== "one_off") await send(row.dataset.url, "PATCH", { type });
     row.querySelectorAll("form.type-form:not([action])").forEach((f) => { f.action = row.dataset.url; });
     // The server may pick the type (a due date makes a bill).
     const typeSelect = row.querySelector("select[name=type]");

@@ -57,9 +57,7 @@ pub fn today() -> String {
 mod tests {
     use super::*;
 
-    fn conn() -> Connection {
-        crate::store::migrations::test_conn()
-    }
+    use crate::store::migrations::test_conn as conn;
 
     #[test]
     fn history_is_ordered_and_isolated_per_chat() {

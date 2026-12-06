@@ -18,8 +18,8 @@ pub mod users;
 pub use balance::balance;
 pub use crud::{Resource, delete, insert, list, update};
 pub use fixed::{list_marked, month as valid_month, pay as pay_fixed};
-pub use ledger::update_transaction;
-pub use overview::overview;
+pub use ledger::{RETYPABLE, create_transaction, update_transaction};
+pub use overview::{month_shift, overview};
 pub use pots::{move_pot, pay_card};
 pub use report::report;
 pub use resources::{
@@ -34,14 +34,18 @@ use std::sync::{Arc, Mutex};
 // ponytail: one global connection lock, fine for a two-person household; pool if it ever matters.
 pub type Db = Arc<Mutex<Connection>>;
 
-pub fn open(path: &str) -> rusqlite::Result<Db> {
-    let mut conn = Connection::open(path)?;
-    conn.pragma_update(None, "foreign_keys", "ON")?;
-    migrations::up(&mut conn).map_err(|e| {
-        rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error::new(1),
-            Some(format!("migration failed: {e}")),
-        )
-    })?;
+pub fn open(path: &str) -> Result<Db, String> {
+    let mut conn = Connection::open(path).map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "foreign_keys", "ON")
+        .map_err(|e| e.to_string())?;
+    migrations::up(&mut conn).map_err(|e| format!("migration failed: {e}"))?;
     Ok(Arc::new(Mutex::new(conn)))
+}
+
+/// Runs `f` on the locked connection.
+pub fn with<T>(db: &Db, f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
+    let c = db
+        .lock()
+        .map_err(|_| "database lock poisoned".to_string())?;
+    Ok(f(&c))
 }
