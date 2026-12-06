@@ -11,6 +11,7 @@ mod views;
 use crate::store::Db;
 use crate::whatsapp::link::Link;
 use axum::Router;
+use axum::extract::RawQuery;
 use axum::http::StatusCode;
 use axum::http::header;
 use axum::middleware;
@@ -150,7 +151,30 @@ const ASSETS: [(&str, &str, &[u8]); 10] = [
     ),
 ];
 
-/// A static file compiled into the binary.
+/// A static file compiled into the binary. Pages link it as `?v={asset_version()}`, so that URL
+/// never changes content and is cached for good; bare URLs (e.g. manifest icons) revalidate.
 fn asset(kind: &'static str, body: &'static [u8]) -> MethodRouter<WebState> {
-    get(move || async move { ([(header::CONTENT_TYPE, kind)], body) })
+    get(move |RawQuery(q): RawQuery| async move {
+        let cache = if q.is_some() {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        };
+        (
+            [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, cache)],
+            body,
+        )
+    })
+}
+
+/// Short hash of every static file; changes whenever one of them does.
+pub fn asset_version() -> &'static str {
+    static V: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let all: String = ASSETS
+            .iter()
+            .map(|a| String::from_utf8_lossy(a.2))
+            .collect();
+        crate::auth::sha256_hex(&all)[..8].to_string()
+    });
+    &V
 }

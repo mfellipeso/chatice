@@ -723,7 +723,7 @@ async fn logo_is_served_and_used_as_favicon() {
     );
     assert!(res.body.contains("<svg"));
     assert!(
-        res.body.contains("prefers-color-scheme: dark"),
+        res.body.contains("prefers-color-scheme:dark"),
         "the favicon follows the system theme"
     );
     let page = get(&c.app, "/login", None).await;
@@ -791,16 +791,52 @@ async fn site_is_installable_on_phones() {
 
     let page = get(&c.app, "/login", None).await;
     for tag in [
-        r#"<link rel="manifest" href="/static/manifest.webmanifest">"#,
-        r#"<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">"#,
-        r#"<link rel="icon" href="/static/icon-32.png" sizes="32x32" type="image/png">"#,
-        r#"<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">"#,
+        r#"<link rel="manifest" href="/static/manifest.webmanifest?v="#,
+        r#"<link rel="icon" href="/static/favicon.svg?v="#,
+        r#"<link rel="icon" href="/static/icon-32.png?v="#,
+        r#"<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v="#,
         r##"<meta name="theme-color" content="#2f6b4f">"##,
         r#"<meta name="apple-mobile-web-app-capable" content="yes">"#,
         r#"<meta name="apple-mobile-web-app-title" content="chatice">"#,
     ] {
         assert!(page.body.contains(tag), "missing {tag}");
     }
+}
+
+#[tokio::test]
+async fn static_files_are_versioned_and_cached_for_good() {
+    let c = ctx();
+    let page = get(&c.app, "/login", None).await;
+    let v = page
+        .body
+        .split("/static/app.css?v=")
+        .nth(1)
+        .and_then(|s| s.split('"').next())
+        .expect("versioned stylesheet link")
+        .to_string();
+    assert!(!v.is_empty());
+    for tag in [
+        format!(r#"<script src="/static/app.js?v={v}" defer></script>"#),
+        format!(
+            r#"<link rel="preload" href="/static/logo.svg?v={v}" as="image" fetchpriority="high" crossorigin>"#
+        ),
+        format!("--logo: url(/static/logo.svg?v={v})"),
+    ] {
+        assert!(page.body.contains(&tag), "missing {tag}");
+    }
+    let versioned = get(&c.app, &format!("/static/logo.svg?v={v}"), None).await;
+    assert_eq!(
+        versioned.headers.get(header::CACHE_CONTROL).unwrap(),
+        "public, max-age=31536000, immutable"
+    );
+    let bare = get(&c.app, "/static/manifest.webmanifest", None).await;
+    assert_eq!(bare.headers.get(header::CACHE_CONTROL).unwrap(), "no-cache");
+    let css = get(&c.app, "/static/app.css", None).await;
+    assert!(css.body.contains("mask: var(--logo)"));
+    assert!(
+        !css.body.contains("url(/static/logo.svg)"),
+        "unversioned logo would refetch"
+    );
 }
 
 #[tokio::test]

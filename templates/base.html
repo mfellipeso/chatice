@@ -10,17 +10,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&display=swap">
-  <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="icon" href="/static/icon-32.png" sizes="32x32" type="image/png">
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  {% let v = crate::web::asset_version() %}
+  <link rel="manifest" href="/static/manifest.webmanifest?v={{ v }}">
+  <link rel="icon" href="/static/icon-32.png?v={{ v }}" sizes="32x32" type="image/png">
+  <link rel="icon" href="/static/favicon.svg?v={{ v }}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={{ v }}">
   <meta name="theme-color" content="#2f6b4f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="chatice">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/app.js" defer></script>
+  <link rel="preload" href="/static/logo.svg?v={{ v }}" as="image" fetchpriority="high" crossorigin>
+  <style>:root { --logo: url(/static/logo.svg?v={{ v }}) }</style>
+  <link rel="stylesheet" href="/static/app.css?v={{ v }}">
+  <script src="/static/app.js?v={{ v }}" defer></script>
 </head>
 <body data-invalid="{{ tr.t("ui.invalid") }}">
 <div class="frame">
