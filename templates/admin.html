@@ -57,6 +57,15 @@
         <button type="submit" class="primary">❯ {{ tr.t("admin.create") }}</button>
       </form>
     </section>
+    <section class="pane">
+      <h2 class="pane-title">{{ tr.t("admin.bot_photo") }}</h2>
+      <p class="dim">{{ tr.t("admin.bot_photo_hint") }}</p>
+      <div class="bot-photos">
+        {% for (name, label) in [("bot-light", "admin.bot_light"), ("bot-dark", "admin.bot_dark"), ("bot-green", "admin.bot_green")] %}
+        <a href="/static/{{ name }}.png" download="chatice-{{ name }}.png"><img src="/static/{{ name }}.png" width="96" height="96" alt="" loading="lazy">{{ tr.t(label) }}</a>
+        {% endfor %}
+      </div>
+    </section>
   </div>
 </section>
 {% endblock %}

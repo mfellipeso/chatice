@@ -101,7 +101,7 @@ pub fn router(state: WebState) -> Router {
 }
 
 /// Static files compiled into the binary: (path, content type, body).
-const ASSETS: [(&str, &str, &[u8]); 10] = [
+const ASSETS: [(&str, &str, &[u8]); 13] = [
     (
         "/static/app.css",
         "text/css; charset=utf-8",
@@ -152,6 +152,22 @@ const ASSETS: [(&str, &str, &[u8]); 10] = [
         "/static/apple-touch-icon.png",
         "image/png",
         include_bytes!("../../static/apple-touch-icon.png"),
+    ),
+    // Telegram bot profile photos, offered on /admin.
+    (
+        "/static/bot-light.png",
+        "image/png",
+        include_bytes!("../../static/bot-light.png"),
+    ),
+    (
+        "/static/bot-dark.png",
+        "image/png",
+        include_bytes!("../../static/bot-dark.png"),
+    ),
+    (
+        "/static/bot-green.png",
+        "image/png",
+        include_bytes!("../../static/bot-green.png"),
     ),
 ];
 

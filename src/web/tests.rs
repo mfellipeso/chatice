@@ -93,13 +93,9 @@ async fn send(
     let res = app.clone().oneshot(req).await.unwrap();
     let status = res.status();
     let headers = res.headers().clone();
-    let body = String::from_utf8(
-        to_bytes(res.into_body(), usize::MAX)
-            .await
-            .unwrap()
-            .to_vec(),
-    )
-    .unwrap();
+    // Lossy, so binary assets (PNGs) can be fetched too.
+    let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8_lossy(&bytes).into_owned();
     Res {
         status,
         headers,
@@ -714,6 +710,22 @@ async fn admin_logs_in_with_the_env_password_and_creates_users() {
             .contains(r#"<option value="pt-BR" selected>"#),
         "new users default to pt-BR"
     );
+}
+
+#[tokio::test]
+async fn admin_offers_telegram_bot_photos_to_download() {
+    let c = ctx();
+    let admin = post(&c.app, "/admin/login", None, "password=admin-secret")
+        .await
+        .session()
+        .unwrap();
+    let page = get(&c.app, "/admin", Some(&admin)).await.body;
+    for name in ["bot-light", "bot-dark", "bot-green"] {
+        let href = format!(r#"href="/static/{name}.png" download="chatice-{name}.png""#);
+        assert!(page.contains(&href), "{name}");
+        let png = get(&c.app, &format!("/static/{name}.png"), None).await;
+        assert_eq!(png.headers[header::CONTENT_TYPE], "image/png");
+    }
 }
 
 #[tokio::test]

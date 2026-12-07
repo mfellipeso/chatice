@@ -155,6 +155,9 @@ a { color: var(--accent); text-underline-offset: 3px; }
   border-bottom: 1.5px solid transparent;
 }
 .lang a:hover { color: var(--ink); }
+.bot-photos { display: flex; flex-wrap: wrap; gap: 1rem; }
+.bot-photos a { display: grid; justify-items: center; gap: .4rem; color: var(--ink); text-decoration: none; }
+.bot-photos img { border-radius: 50%; outline: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); }
 .lang a[aria-current="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
 
 /* a square icon button; colours, border and hover come from the base button */

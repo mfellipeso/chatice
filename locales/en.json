@@ -292,5 +292,10 @@
   "profile.code_resent": "New code sent.",
   "profile.bad_code": "Wrong or expired code.",
   "code.message": "chatice code for @{user}: {code}. Type it on that profile to confirm this number. Not you? Ignore this message.",
-  "profile.code_wait": "Wait a minute before asking for another code."
+  "profile.code_wait": "Wait a minute before asking for another code.",
+  "admin.bot_photo": "Telegram bot photo",
+  "admin.bot_photo_hint": "Download one and send it to @BotFather with /setuserpic.",
+  "admin.bot_light": "Light",
+  "admin.bot_dark": "Dark",
+  "admin.bot_green": "Green (app icon)"
 }
