@@ -407,3 +407,61 @@ async fn evals_memory_scope() {
     }
     assert!(failures.is_empty(), "failed: {failures:?}");
 }
+
+/// A photo of a store's NFC-e checks the bought items off the list with their prices, adds
+/// what was not on it and records one expense with the total.
+#[tokio::test]
+#[ignore = "calls the real model; run with `mise run evals`"]
+async fn evals_receipt_photo() {
+    let cfg = Config::from(|k| std::env::var(k).ok());
+    let agent = Agent::new(store::open(":memory:", "").unwrap(), llm(&cfg));
+    for item in ["arroz", "café", "detergente", "leite", "papel higiênico"] {
+        tools::call(&agent.db, "shopping_items_create", json!({"item": item})).unwrap();
+    }
+    let ana = super::tests::user("Ana", Some("she"), "pt-BR");
+    let photo = include_bytes!("fixtures/nfce.jpg");
+    let turn = agent
+        .handle_photo("eval", false, &ana, "", photo)
+        .await
+        .unwrap();
+    println!("calls: {:?}\nreply: {}", turn.calls, turn.reply);
+
+    let items = tools::call(&agent.db, "shopping_items_list", json!({"per_page": 100})).unwrap();
+    let items = items["data"].as_array().unwrap();
+    let find = |name: &str| {
+        items
+            .iter()
+            .find(|i| i["item"].as_str().unwrap().to_lowercase().contains(name))
+            .unwrap_or_else(|| panic!("no item {name} in {items:?}"))
+    };
+    let mut failures = vec![];
+    for (name, price) in [
+        ("arroz", 27.90),
+        ("caf", 18.49),
+        ("detergente", 5.58),
+        ("leite", 29.94),
+        ("banana", 8.63),
+    ] {
+        let i = find(name);
+        if i["status"] != "bought" || !matches(&json!(price), &i["price"]) {
+            failures.push(format!("{name}: {i}"));
+        }
+    }
+    if turn.calls.iter().any(|(n, _)| n == "shopping_items_delete") {
+        failures.push("nothing is deleted".into());
+    }
+    if find("papel")["status"] != "pending" {
+        failures.push("papel higiênico was not on the receipt".into());
+    }
+    let expenses = tools::call(&agent.db, "expenses_list", json!({})).unwrap();
+    let amounts: Vec<f64> = expenses["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["amount"].as_f64().unwrap_or_default())
+        .collect();
+    if amounts.len() != 1 || (amounts[0] - 90.54).abs() > 0.01 {
+        failures.push(format!("one expense with the total, got {amounts:?}"));
+    }
+    assert!(failures.is_empty(), "failed: {failures:?}");
+}

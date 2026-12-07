@@ -105,15 +105,40 @@ impl Agent {
         user: &User,
         text: &str,
     ) -> Result<Turn, String> {
+        self.run(chat, group, user, text, None).await
+    }
+
+    /// Like `handle`, with a photo (e.g. a store receipt) the model sees. The photo is never
+    /// stored: the history keeps "[photo]" in its place.
+    pub async fn handle_photo(
+        &self,
+        chat: &str,
+        group: bool,
+        user: &User,
+        caption: &str,
+        image: &[u8],
+    ) -> Result<Turn, String> {
+        self.run(chat, group, user, caption, Some(image)).await
+    }
+
+    async fn run(
+        &self,
+        chat: &str,
+        group: bool,
+        user: &User,
+        text: &str,
+        image: Option<&[u8]>,
+    ) -> Result<Turn, String> {
         let chat_tag = &crate::auth::mac(chat)[..12];
         info!(
             chat = chat_tag,
             group,
             user = user.id,
             chars = text.chars().count(),
+            photo = image.is_some(),
             "message received"
         );
-        let result = self.turn(chat, group, user, text).await;
+        let result = self.turn(chat, group, user, text, image).await;
         match &result {
             Ok(t) => info!(
                 chat = chat_tag,
@@ -126,7 +151,20 @@ impl Agent {
         result
     }
 
-    async fn turn(&self, chat: &str, group: bool, user: &User, text: &str) -> Result<Turn, String> {
+    async fn turn(
+        &self,
+        chat: &str,
+        group: bool,
+        user: &User,
+        text: &str,
+        image: Option<&[u8]>,
+    ) -> Result<Turn, String> {
+        let text = match (image, text.trim()) {
+            (None, _) => text.to_string(),
+            (Some(_), "") => "[photo]".to_string(),
+            (Some(_), caption) => format!("{caption} [photo]"),
+        };
+        let text = text.as_str();
         let _busy = self.busy.lock().await;
         let now = conversation::now();
         let scopes = Scopes {
@@ -156,7 +194,7 @@ impl Agent {
                 .iter()
                 .map(|(role, content)| Message::new(role, content.as_str())),
         );
-        messages.push(Message::new(
+        let mut last = Message::new(
             "user",
             prompt::turn(
                 &now,
@@ -166,7 +204,12 @@ impl Agent {
                 private.as_deref(),
                 text,
             ),
-        ));
+        );
+        if let Some(image) = image {
+            use base64::Engine;
+            last.images = vec![base64::engine::general_purpose::STANDARD.encode(image)];
+        }
+        messages.push(last);
 
         let mut turn = self.tool_loop(&mut messages, tool_defs(), scopes).await?;
         if turn.reply.is_empty() {

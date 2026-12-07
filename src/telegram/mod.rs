@@ -29,7 +29,21 @@ pub struct Message {
     chat: Chat,
     from: Option<Sender>,
     text: Option<String>,
+    caption: Option<String>,
+    /// The same photo in several sizes, smallest first.
+    #[serde(default)]
+    photo: Vec<PhotoSize>,
     contact: Option<Contact>,
+}
+
+#[derive(Deserialize)]
+struct PhotoSize {
+    file_id: String,
+}
+
+/// The file id of the largest size of the message's photo.
+fn photo_id(m: &Message) -> Option<&str> {
+    m.photo.last().map(|p| p.file_id.as_str())
 }
 
 #[derive(Deserialize)]
@@ -79,6 +93,7 @@ fn db<T>(
 pub async fn answer(
     agent: &Agent,
     m: &Message,
+    image: Option<&[u8]>,
     allowed: &[String],
     default_locale: &str,
 ) -> Option<Value> {
@@ -106,12 +121,16 @@ pub async fn answer(
             json!({"chat_id": chat_id, "text": text, "reply_markup": {"remove_keyboard": true}}),
         );
     }
+    if photo_id(m).is_some() && image.is_none() {
+        return None; // the download failed and was logged
+    }
     let chat = chat_id.to_string();
     let message = chat::Message {
         chat: &chat,
         is_group: m.chat.kind != "private",
         from_me: from.is_bot,
-        text: m.text.as_deref(),
+        text: m.text.as_deref().or(m.caption.as_deref()),
+        image,
     };
     let address = Some(telegram_id.as_str());
     let text = match chat::respond(agent, &message, allowed, contacts::TELEGRAM, address).await? {
@@ -159,6 +178,19 @@ impl Bot {
                 .unwrap_or("telegram error")
                 .to_string())
         }
+    }
+
+    /// Downloads a file sent to the bot (photos are at most a few hundred KB).
+    async fn download(&self, file_id: &str) -> Result<Vec<u8>, String> {
+        let file = self.call("getFile", &json!({"file_id": file_id})).await?;
+        let path = file["file_path"].as_str().ok_or("no file_path")?;
+        let url = format!("https://api.telegram.org/file/bot{}/{path}", self.token);
+        let hide = |e: reqwest::Error| e.without_url().to_string();
+        let res = self.http.get(url).send().await.map_err(hide)?;
+        if !res.status().is_success() {
+            return Err(format!("telegram file download returned {}", res.status()));
+        }
+        Ok(res.bytes().await.map_err(hide)?.to_vec())
     }
 }
 
@@ -219,7 +251,16 @@ pub async fn run(
                 default_locale.clone(),
             );
             tokio::spawn(async move {
-                let Some(body) = answer(&agent, &m, &allowed, &locale).await else {
+                let image = match photo_id(&m) {
+                    Some(id) => bot
+                        .download(id)
+                        .await
+                        .inspect_err(|e| warn!(error = %e, "telegram photo download failed"))
+                        .ok(),
+                    None => None,
+                };
+                let Some(body) = answer(&agent, &m, image.as_deref(), &allowed, &locale).await
+                else {
                     return;
                 };
                 // ponytail: no 4096-char split or 429 retry; replies are short and traffic is one household.

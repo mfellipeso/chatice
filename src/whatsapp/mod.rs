@@ -135,6 +135,8 @@ async fn on_message(ctx: MessageContext, agent: &Agent, allowed: &[String], defa
         is_group: source.is_group,
         from_me: source.is_from_me,
         text: ctx.message.text_content(),
+        // ponytail: WhatsApp photos are not downloaded yet; Telegram carries receipt photos.
+        image: None,
     };
     let sender = phone.as_deref();
     let reply = match chat::respond(agent, &message, allowed, contacts::WHATSAPP, sender).await {

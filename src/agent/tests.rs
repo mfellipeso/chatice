@@ -707,6 +707,50 @@ async fn group_memory_is_shared_and_private_memory_follows_its_owner() {
 }
 
 #[tokio::test]
+async fn photos_reach_the_model_but_only_a_marker_is_stored() {
+    use base64::Engine;
+    let (url, requests) = fake(|_| text("ok")).await;
+    let a = agent(url);
+    a.handle_photo("chat", false, &ana(), " ", b"fake-jpeg")
+        .await
+        .unwrap();
+    a.handle_photo("chat", false, &ana(), "mercado", b"fake-jpeg")
+        .await
+        .unwrap();
+    let reqs = requests.lock().unwrap();
+    let last = reqs[0]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    let sent = base64::engine::general_purpose::STANDARD.encode(b"fake-jpeg");
+    assert_eq!(last["images"], json!([sent]));
+    assert!(
+        last["content"].as_str().unwrap().ends_with("Ana: [photo]"),
+        "{last}"
+    );
+    let history = &reqs[1]["messages"];
+    assert_eq!(history[2]["content"], "Ana: [photo]");
+    assert!(
+        history[2].get("images").is_none(),
+        "images are never stored"
+    );
+    let second = reqs[1]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert!(
+        second["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("Ana: mercado [photo]")
+    );
+}
+
+#[tokio::test]
 async fn the_group_scope_does_not_exist_in_private_chats() {
     let (url, requests) = fake(call_then(
         "memory_write",

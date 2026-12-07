@@ -13,6 +13,8 @@ pub struct Message<'a> {
     pub is_group: bool,
     pub from_me: bool,
     pub text: Option<&'a str>,
+    /// A photo sent with the message (its caption is the text).
+    pub image: Option<&'a [u8]>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -30,9 +32,10 @@ fn route<'a>(
     allowed: &[String],
     user: impl FnOnce() -> Option<User>,
 ) -> Action<'a> {
-    let text = m.text.map(str::trim).filter(|t| !t.is_empty());
-    let Some(text) = text else {
-        return Action::Ignore;
+    let text = match (m.text.map(str::trim).filter(|t| !t.is_empty()), m.image) {
+        (Some(text), _) => text,
+        (None, Some(_)) => "",
+        (None, None) => return Action::Ignore,
     };
     if m.from_me {
         return Action::Ignore;
@@ -107,11 +110,16 @@ pub async fn respond(
             info!(channel, "unregistered sender");
             Some(Reply::Unregistered)
         }
-        Action::Handle(text, u) => agent
-            .handle(m.chat, m.is_group, &u, text)
-            .await
-            .ok() // already logged by the agent
-            .map(|turn| Reply::Text(turn.reply)),
+        Action::Handle(text, u) => match m.image {
+            Some(image) => {
+                agent
+                    .handle_photo(m.chat, m.is_group, &u, text, image)
+                    .await
+            }
+            None => agent.handle(m.chat, m.is_group, &u, text).await,
+        }
+        .ok() // already logged by the agent
+        .map(|turn| Reply::Text(turn.reply)),
     }
 }
 
@@ -161,6 +169,7 @@ mod tests {
             is_group: false,
             from_me: false,
             text: Some("coffee 5"),
+            image: None,
         };
         let wa = contacts::WHATSAPP;
         assert_eq!(
@@ -190,6 +199,7 @@ mod tests {
             is_group: group,
             from_me: false,
             text: Some("  coffee "),
+            image: None,
         };
         assert_eq!(
             route(&msg("group@g.us", true), &allowed(), ana),
@@ -202,12 +212,25 @@ mod tests {
     }
 
     #[test]
+    fn a_photo_without_text_is_handled() {
+        let photo = Message {
+            chat: "dm",
+            is_group: false,
+            from_me: false,
+            text: None,
+            image: Some(b"jpeg"),
+        };
+        assert_eq!(route(&photo, &[], ana), Action::Handle("", ana().unwrap()));
+    }
+
+    #[test]
     fn unknown_senders_get_the_fixed_reply() {
         let msg = Message {
             chat: "group@g.us",
             is_group: true,
             from_me: false,
             text: Some("hi"),
+            image: None,
         };
         assert_eq!(route(&msg, &allowed(), || None), Action::Unregistered);
         let dm = Message {
@@ -225,6 +248,7 @@ mod tests {
             is_group: true,
             from_me: false,
             text: Some("hi"),
+            image: None,
         };
         assert_eq!(
             route(

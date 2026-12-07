@@ -59,6 +59,7 @@ Rules:
 - Before old turns are compacted away, a maintenance round (`prompt::MAINTAIN`, memory and note tools only) saves durable facts into notes and refactors the memory into a clean index.
 - Unregistered senders get a fixed reply from code, never the LLM.
 - Each user has one phone per channel (`store/contacts.rs`); only phones confirmed with a 6-digit code identify a sender. Saving a phone sends nothing: the Verify button next to it saves that phone and sends the code through its channel (`chat::Outbox`). Telegram can only reach accounts that shared their phone with the bot (contact button, remembered in `telegram_shares`), so the user shares first, then verifies. Codes are typed on `/profile`.
+- Photos (Telegram) reach the model as images on the final user message (`Agent::handle_photo`, the model must have vision); history keeps "[photo]" instead. A photo of a nota fiscal / NFC-e checks bought items off the shopping list with their prices, adds the ones not on it, leaves the rest pending and records one expense with the total (eval `evals_receipt_photo`, fixture `src/agent/fixtures/nfce.jpg`).
 - Behaviour changes need an eval case in `src/agent/evals.rs` (expected tool calls, forbidden tools).
 
 ## Encryption
