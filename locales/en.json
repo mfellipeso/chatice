@@ -296,6 +296,7 @@
   "admin.bot_light": "Light",
   "admin.bot_dark": "Dark",
   "admin.bot_green": "Green (app icon)",
+  "admin.confirm_delete": "Delete this user? Their phones, sessions, private memory and private chat history are erased for good. Household records stay.",
   "profile.verify": "Verify",
   "profile.code_sent": "Code sent. Type it below.",
   "profile.channel_off": "This channel is off on the server.",

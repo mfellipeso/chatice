@@ -296,6 +296,7 @@
   "admin.bot_light": "Clara",
   "admin.bot_dark": "Escura",
   "admin.bot_green": "Verde (ícone do app)",
+  "admin.confirm_delete": "Excluir este usuário? Telefones, sessões, memória privada e histórico das conversas privadas serão apagados de vez. Os registros da casa ficam.",
   "profile.verify": "Verificar",
   "profile.code_sent": "Código enviado. Digite abaixo.",
   "profile.channel_off": "Este canal está desligado no servidor.",

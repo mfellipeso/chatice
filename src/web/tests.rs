@@ -781,6 +781,40 @@ async fn admin_logs_in_with_the_env_password_and_creates_users() {
 }
 
 #[tokio::test]
+async fn admin_deletes_users_and_their_sessions() {
+    let c = ctx();
+    let ana = seed_user(&c.db, "ana", "ana-pw-123", "en");
+    let session = login(&c.app, "ana", "ana-pw-123").await;
+    let admin = post(&c.app, "/admin/login", None, "password=admin-secret")
+        .await
+        .session()
+        .unwrap();
+    let url = format!("/admin/users/{}", ana.id);
+    let page = get(&c.app, "/admin", Some(&admin)).await;
+    assert!(
+        page.body
+            .contains(&format!("action=\"{url}\" data-method=\"DELETE\""))
+    );
+
+    let by_user = send(&c.app, "DELETE", &url, Some(&session), None, &[]).await;
+    assert_eq!(
+        by_user.status,
+        StatusCode::FORBIDDEN,
+        "only the admin deletes users"
+    );
+    let done = send(&c.app, "DELETE", &url, Some(&admin), None, &[]).await;
+    assert_eq!(done.status, StatusCode::NO_CONTENT);
+    assert!(users::get(&c.db.lock().unwrap(), ana.id).unwrap().is_none());
+    assert_eq!(
+        get(&c.app, "/", Some(&session)).await.status,
+        StatusCode::SEE_OTHER,
+        "signed out"
+    );
+    let again = send(&c.app, "DELETE", &url, Some(&admin), None, &[]).await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn admin_offers_telegram_bot_photos_to_download() {
     let c = ctx();
     let admin = post(&c.app, "/admin/login", None, "password=admin-secret")

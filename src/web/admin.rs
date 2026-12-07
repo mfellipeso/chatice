@@ -13,7 +13,7 @@ use crate::store::users::{self, NewUser};
 use crate::whatsapp::link::LinkState;
 use crate::{auth, i18n};
 use axum::Form;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use qrcode::QrCode;
@@ -181,6 +181,31 @@ pub async fn create_user(
             warn!(error = %e, "user creation failed");
             let key = user_error_key(&e, "admin.invalid");
             admin_page(&state, &headers, StatusCode::BAD_REQUEST, Some(key), f)
+        }
+    }
+}
+
+/// DELETE /admin/users/{id}: removes the user and everything private to them.
+pub async fn delete_user(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if !session::is_admin(&state, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let deleted = state.db.lock().map_err(|e| e.to_string()).and_then(|c| {
+        crate::store::atomic(&c, |c| users::delete(c, id).map_err(|e| e.to_string()))
+    });
+    match deleted {
+        Ok(true) => {
+            info!(user = id, "user deleted by admin");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => {
+            warn!(user = id, error = %e, "user deletion failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
 }

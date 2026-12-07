@@ -43,6 +43,15 @@ pub fn compact(c: &Connection, chat: &str, keep: usize, summary: &str) -> rusqli
     Ok(())
 }
 
+/// Deletes the history and summary of chats given as keyed hashes (`auth::mac`).
+pub fn forget(c: &Connection, keyed: &[String]) -> rusqlite::Result<()> {
+    for chat in keyed {
+        c.execute("DELETE FROM conversation WHERE chat = ?1", [chat])?;
+        c.execute("DELETE FROM conversation_summary WHERE chat = ?1", [chat])?;
+    }
+    Ok(())
+}
+
 /// Local date and time, e.g. "2026-12-06 11:34 (Sunday)".
 pub fn now() -> String {
     chrono::Local::now()

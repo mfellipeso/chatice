@@ -108,6 +108,13 @@ pub fn write(c: &Connection, scope: &str, slug: &str, content: &str) -> Result<(
     done.map(drop).map_err(|e| e.to_string())
 }
 
+/// Deletes the scope's memory and notes.
+pub fn forget(c: &Connection, scope: &str) -> rusqlite::Result<()> {
+    c.execute("DELETE FROM memories WHERE scope = ?1", [mac(scope)])?;
+    c.execute("DELETE FROM notes WHERE scope = ?1", [mac(scope)])?;
+    Ok(())
+}
+
 /// The scope's notes as (slug, first line), sorted by slug.
 pub fn list(c: &Connection, scope: &str) -> Result<Vec<(String, String)>, String> {
     let mut stmt = c

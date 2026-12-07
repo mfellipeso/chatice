@@ -206,6 +206,28 @@ pub fn user(c: &Connection, channel: &str, address: &str) -> rusqlite::Result<Op
     )
 }
 
+/// Keyed hashes of the user's private chats with the bots: their Telegram account and their
+/// WhatsApp phone's JIDs (with and without the 9th digit).
+pub fn private_chats(c: &Connection, user_id: i64) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = c.prepare("SELECT channel, phone, chat_id FROM contacts WHERE user_id = ?1")?;
+    let rows = stmt.query_map([user_id], |r| {
+        let chat_id: Option<String> = r.get(2)?;
+        Ok((r.get::<_, String>(0)?, super::unsealed(r, 1)?, chat_id))
+    })?;
+    let mut chats = vec![];
+    for row in rows {
+        let (channel, phone, chat_id) = row?;
+        if channel == WHATSAPP {
+            for jid in [phone.clone(), phone_key(&phone)] {
+                chats.push(mac(&format!("{jid}@s.whatsapp.net")));
+            }
+        } else {
+            chats.extend(chat_id);
+        }
+    }
+    Ok(chats)
+}
+
 /// Remembers that a Telegram account shared `phone` with the bot (one phone per account).
 /// The user already linked to that account, if any.
 pub fn share_telegram(

@@ -16,7 +16,7 @@ use axum::http::StatusCode;
 use axum::http::header;
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{MethodRouter, get, post};
+use axum::routing::{MethodRouter, delete, get, post};
 use rusqlite::Connection;
 use std::sync::Arc;
 
@@ -73,6 +73,7 @@ pub fn router(state: WebState) -> Router {
         .route("/admin/login", post(admin::login))
         .route("/admin/logout", post(admin::logout))
         .route("/admin/users", post(admin::create_user))
+        .route("/admin/users/{id}", delete(admin::delete_user))
         .route("/admin/whatsapp", get(admin::whatsapp))
         .route(
             "/.well-known/oauth-protected-resource",
