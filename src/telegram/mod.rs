@@ -93,6 +93,11 @@ pub async fn answer(
         let linked = db(agent, |c| {
             contacts::share_telegram(c, &contact.phone_number, &telegram_id)
         });
+        info!(
+            telegram_user = from.id,
+            linked = linked.is_some(),
+            "telegram phone shared"
+        );
         let text = match linked {
             Some(u) => i18n::t(&u.locale, "telegram.linked").replace("{name}", &u.display_name),
             None => i18n::t(default_locale, "telegram.shared"),
