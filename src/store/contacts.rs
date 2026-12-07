@@ -9,11 +9,20 @@ pub const TELEGRAM: &str = "telegram";
 pub const CHANNELS: [&str; 2] = [WHATSAPP, TELEGRAM];
 
 /// Digits only, with Brazil's country code added when the number is just DDD + phone (10 or
-/// 11 digits), as Brazilians usually type it; Telegram and WhatsApp always include it.
+/// 11 digits), as Brazilians usually type it; Telegram and WhatsApp always include it. Brazilian
+/// mobiles (8 digits starting 6-9) get their 9th digit.
 fn normalize_phone(raw: &str) -> String {
-    let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
-    let local = !raw.trim_start().starts_with('+') && matches!(digits.len(), 10 | 11);
-    if local { format!("55{digits}") } else { digits }
+    let mut digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+    if !raw.trim_start().starts_with('+') && matches!(digits.len(), 10 | 11) {
+        digits.insert_str(0, "55");
+    }
+    if digits.len() == 12
+        && digits.starts_with("55")
+        && matches!(&digits[4..5], "6" | "7" | "8" | "9")
+    {
+        digits.insert(4, '9');
+    }
+    digits
 }
 
 /// Matching key: Brazilian mobiles are stored without the 9th digit, because WhatsApp
@@ -256,6 +265,9 @@ mod tests {
         assert_eq!(normalize_phone("(88) 98765-4321"), "5588987654321");
         assert_eq!(normalize_phone("88 3456-7890"), "558834567890");
         assert_eq!(normalize_phone("+1 555 123 4567"), "15551234567");
+        // Brazilian mobiles typed without the 9th digit get it.
+        assert_eq!(normalize_phone("+55 88 8765-4321"), "5588987654321");
+        assert_eq!(normalize_phone("(88) 8765-4321"), "5588987654321");
         assert_eq!(phone_key("5511987654321"), "551187654321");
         assert_eq!(phone_key("551187654321"), "551187654321");
         // Landlines and foreign numbers are left alone.

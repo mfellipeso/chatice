@@ -447,7 +447,7 @@ async fn profile_updates_name_phones_and_language() {
     let u = seed_user(&c.db, "ana", "pw", "pt-BR");
     let cookie = login(&c.app, "ana", "pw").await;
     let page = get(&c.app, "/profile", Some(&cookie)).await;
-    assert!(page.body.contains("5511987654321"));
+    assert!(page.body.contains("+55 (11) 98765-4321"));
     let res = post(
         &c.app,
         "/profile",
@@ -473,7 +473,10 @@ async fn profile_updates_name_phones_and_language() {
         "the pronoun select shows the saved choice"
     );
     assert!(page.contains("lang=\"en\""));
-    assert!(page.contains(r#"value="5511912345678""#) && page.contains(r#"value="5511955554444""#));
+    assert!(
+        page.contains(r#"value="+55 (11) 91234-5678""#)
+            && page.contains(r#"value="+55 (11) 95555-4444""#)
+    );
 
     assert!(c.outbox.try_recv().is_err(), "saving sends no code");
     assert_eq!(
@@ -498,12 +501,16 @@ async fn profile_updates_name_phones_and_language() {
     assert_eq!(sent.to, "5511912340000");
     let code: String = sent.text.chars().filter(char::is_ascii_digit).collect();
     assert_eq!(code.len(), 6, "{}", sent.text);
+    let page = get(&c.app, "/profile", Some(&cookie)).await.body;
+    let at = |s: &str| page.find(s).unwrap_or_else(|| panic!("{s} missing"));
     assert!(
-        get(&c.app, "/profile", Some(&cookie))
-            .await
-            .body
-            .contains(r#"name="code""#),
-        "asks for the code"
+        at(r#"id="whatsapp""#) < at(r#"id="code-whatsapp""#)
+            && at(r#"id="code-whatsapp""#) < at(r#"id="telegram""#),
+        "asks for the code right below its phone"
+    );
+    assert!(
+        page.contains(r#"value="+55 (11) 91234-0000""#),
+        "formatted phone"
     );
     let res = post(
         &c.app,
@@ -563,7 +570,7 @@ async fn profile_updates_name_phones_and_language() {
         get(&c.app, "/profile", Some(&cookie))
             .await
             .body
-            .contains(r#"value="5511955554444""#),
+            .contains(r#"value="+55 (11) 95555-4444""#),
         "the typed phone is kept"
     );
     contacts::share_telegram(&c.db.lock().unwrap(), "+5511955554444", "777").unwrap();
@@ -711,7 +718,7 @@ async fn admin_logs_in_with_the_env_password_and_creates_users() {
         get(&c.app, "/admin", Some(&admin))
             .await
             .body
-            .contains("5511911112222")
+            .contains("+55 (11) 91111-2222")
     );
     login(&c.app, "bob", "bob-pw-1").await;
     let bob = users::credentials(&c.db.lock().unwrap(), "bob")

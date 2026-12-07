@@ -21,11 +21,7 @@
         {% call ui::pronoun_select(tr, user.pronouns.as_deref().unwrap_or_default()) %}{% endcall %}
         <button type="submit" class="primary">❯ {{ tr.t("profile.save") }}</button>
       </form>
-      {% for (channel, hint) in [("whatsapp", "profile.code_whatsapp"), ("telegram", "profile.code_telegram")] %}
-      {% if let Some(k) = contacts.get(channel) %}{% if k.pending %}
-      {% call ui::code_form(tr, channel, tr.t(hint)) %}{% endcall %}
-      {% endif %}{% endif %}
-      {% endfor %}
+      {% for channel in crate::store::contacts::CHANNELS %}{% call ui::code_form(channel) %}{% endcall %}{% endfor %}
     </section>
     <section class="pane">
       <h2 class="pane-title">{{ tr.t("profile.password_title") }}</h2>

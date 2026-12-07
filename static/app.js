@@ -227,6 +227,13 @@ function autosubmit(t) {
   t.form.requestSubmit();
 }
 document.addEventListener("change", (e) => autosubmit(e.target));
+// One-time code: keeps the digits of whatever is typed or pasted; the sixth submits it.
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (!el.matches("[data-otp]")) return;
+  el.value = el.value.replace(/\D/g, "").slice(0, 6);
+  if (el.value.length === 6) el.form.requestSubmit();
+});
 document.addEventListener("focusout", (e) => {
   if (e.target.type === "month") autosubmit(e.target);
   // An empty search field folds back to its icon.

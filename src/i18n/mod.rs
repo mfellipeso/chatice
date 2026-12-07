@@ -66,6 +66,20 @@ pub fn money(locale: &str, value: f64) -> String {
 
 /// A YYYY-MM-DD day as people write it in the locale: "06/12/2026" in pt-BR. Anything else is
 /// returned unchanged.
+/// A stored phone (digits with country code) for display: Brazilian numbers as
+/// +55 (DDD) 98765-4321, anything else as +digits.
+pub fn phone(digits: &str) -> String {
+    match (digits.strip_prefix("55"), digits.len()) {
+        (Some(br), 12 | 13) => {
+            let (ddd, number) = br.split_at(2);
+            let (head, tail) = number.split_at(number.len() - 4);
+            format!("+55 ({ddd}) {head}-{tail}")
+        }
+        _ if digits.is_empty() => String::new(),
+        _ => format!("+{digits}"),
+    }
+}
+
 pub fn date(locale: &str, iso: &str) -> String {
     match (locale, iso.split('-').collect::<Vec<_>>().as_slice()) {
         ("pt-BR", [y, m, d]) if y.len() == 4 => format!("{d}/{m}/{y}"),
@@ -114,6 +128,14 @@ mod tests {
         assert_eq!(negotiate(None, Some("pt-PT,pt;q=0.9"), "en"), "pt-BR");
         assert_eq!(negotiate(None, Some("fr-FR"), "pt-BR"), "pt-BR");
         assert_eq!(negotiate(None, None, "pt-BR"), "pt-BR");
+    }
+
+    #[test]
+    fn phones_format_brazil_with_ddd() {
+        assert_eq!(phone("5588987654321"), "+55 (88) 98765-4321");
+        assert_eq!(phone("558834567890"), "+55 (88) 3456-7890");
+        assert_eq!(phone("15551234567"), "+15551234567");
+        assert_eq!(phone(""), "");
     }
 
     #[test]
