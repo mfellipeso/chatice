@@ -35,7 +35,7 @@ impl Config {
         Self {
             ollama_base_url: var("OLLAMA_BASE_URL", "https://ollama.com"),
             ollama_api_key: var("OLLAMA_API_KEY", ""),
-            ollama_model: var("OLLAMA_MODEL", "deepseek-v4.1-flash"),
+            ollama_model: var("OLLAMA_MODEL", "deepseek-v4.1-flash:1017"),
             db_path: var("DB_PATH", "chatice.db"),
             db_key: var("DB_KEY", ""),
             wa_db_path: var("WA_DB_PATH", "whatsapp.db"),
@@ -77,7 +77,7 @@ mod tests {
         let c = cfg(&[]);
         assert_eq!(c.ollama_base_url, "https://ollama.com");
         assert_eq!(c.ollama_api_key, "");
-        assert_eq!(c.ollama_model, "deepseek-v4.1-flash");
+        assert_eq!(c.ollama_model, "deepseek-v4.1-flash:1017");
         assert_eq!(c.db_path, "chatice.db");
         assert_eq!(c.wa_db_path, "whatsapp.db");
         assert_eq!(c.wa_phone, None);
