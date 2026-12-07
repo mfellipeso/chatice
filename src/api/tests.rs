@@ -22,7 +22,7 @@ async fn send(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (St
 }
 
 fn app() -> Router {
-    router(open(":memory:").unwrap())
+    router(open(":memory:", "").unwrap())
 }
 
 #[tokio::test]

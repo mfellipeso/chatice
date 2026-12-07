@@ -1,11 +1,13 @@
-//! Per-chat conversation memory for the agent: recent turns plus a rolling summary.
+//! Per-chat conversation memory for the agent: recent turns plus a rolling summary. Chat ids
+//! are stored as keyed hashes (`auth::mac`) and texts sealed (`auth::seal`).
 
+use crate::auth::{mac, seal};
 use rusqlite::{Connection, OptionalExtension};
 
 pub fn append(c: &Connection, chat: &str, role: &str, content: &str) -> rusqlite::Result<()> {
     c.execute(
         "INSERT INTO conversation (chat, role, content) VALUES (?1, ?2, ?3)",
-        (chat, role, content),
+        (mac(chat), role, seal(content)),
     )?;
     Ok(())
 }
@@ -13,15 +15,15 @@ pub fn append(c: &Connection, chat: &str, role: &str, content: &str) -> rusqlite
 pub fn history(c: &Connection, chat: &str) -> rusqlite::Result<Vec<(String, String)>> {
     let mut stmt =
         c.prepare("SELECT role, content FROM conversation WHERE chat = ?1 ORDER BY id")?;
-    stmt.query_map([chat], |r| Ok((r.get(0)?, r.get(1)?)))?
+    stmt.query_map([mac(chat)], |r| Ok((r.get(0)?, super::unsealed(r, 1)?)))?
         .collect()
 }
 
 pub fn summary(c: &Connection, chat: &str) -> rusqlite::Result<Option<String>> {
     c.query_row(
         "SELECT summary FROM conversation_summary WHERE chat = ?1",
-        [chat],
-        |r| r.get(0),
+        [mac(chat)],
+        |r| super::unsealed(r, 0),
     )
     .optional()
 }
@@ -31,12 +33,12 @@ pub fn compact(c: &Connection, chat: &str, keep: usize, summary: &str) -> rusqli
     c.execute(
         "DELETE FROM conversation WHERE chat = ?1 AND id NOT IN
          (SELECT id FROM conversation WHERE chat = ?1 ORDER BY id DESC LIMIT ?2)",
-        (chat, keep as i64),
+        (mac(chat), keep as i64),
     )?;
     c.execute(
         "INSERT INTO conversation_summary (chat, summary) VALUES (?1, ?2)
          ON CONFLICT (chat) DO UPDATE SET summary = excluded.summary",
-        (chat, summary),
+        (mac(chat), seal(summary)),
     )?;
     Ok(())
 }
@@ -58,6 +60,31 @@ mod tests {
     use super::*;
 
     use crate::store::migrations::test_conn as conn;
+
+    #[test]
+    fn chats_and_texts_are_stored_sealed() {
+        let c = conn();
+        let chat = "5511987654321@s.whatsapp.net";
+        append(&c, chat, "user", "Ana: paid 50 at the market").unwrap();
+        compact(&c, chat, 5, "Ana pays the market").unwrap();
+        let raw: String = c
+            .query_row(
+                "SELECT c.chat || c.content || s.chat || s.summary
+                 FROM conversation c, conversation_summary s",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!raw.contains("98765") && !raw.contains("market"), "{raw}");
+        assert_eq!(
+            history(&c, chat).unwrap()[0].1,
+            "Ana: paid 50 at the market"
+        );
+        assert_eq!(
+            summary(&c, chat).unwrap().as_deref(),
+            Some("Ana pays the market")
+        );
+    }
 
     #[test]
     fn history_is_ordered_and_isolated_per_chat() {

@@ -4,7 +4,7 @@
 
 const ROLE: &str = "You are Chatice, the household finance assistant of a couple, talking in a WhatsApp or Telegram chat.
 
-Every user message ends with a <context> block (now, sender, sender_pronouns when set, reply_language) followed by \"Name: message\".
+Every user message ends with a <context> block (now, chat, sender, sender_pronouns when set, reply_language; in a group chat also sender_memory) followed by \"Name: message\".
 
 Conversation rules:
 - Always use the tools to read or change data. The household tools are not listed up front: find them with tool_search (regex terms over names and descriptions, e.g. \"bill|boleto\" or \"^pots_\"), then run one with tool_use {name, arguments} following the schema it returned.
@@ -15,10 +15,16 @@ Conversation rules:
 - If something essential is missing (e.g. the amount), ask one short question instead of guessing.
 
 Learning:
-- You improve over time through your long-term memory (given below) and your notes.
-- Memory is a short index, always in context: one line per topic with a [[slug]] link to the note that holds the details, plus the few facts needed on every message (who is who, nicknames).
+- You improve over time through long-term memory and notes. Each belongs to a scope: \"user\" is private to one person, \"group\" is shared by everyone in a group chat. Private chats only have \"user\".
+- The memory of this chat is given below: the group's in a group chat, the sender's in a private chat. In a group chat, sender_memory in <context> is the sender's private memory.
+- Memory is a short index, always in context: one line per topic with a [[slug]] link to a note of the same scope that holds the details, plus the few facts needed on every message (who is who, nicknames).
 - Notes hold the details, one topic per note (note_list, note_read, note_write). Read a note when its topic comes up.
 - Save only something new and durable: who is who, how this household names and categorizes things, recurring bills, preferences, and especially corrections of your own mistakes. Write it in the note for its topic (note_read it first, then rewrite it whole), then link the note from memory if it is not linked yet.
+- Choose the scope of what you save: what everyone in the group shares (household rules, shared bills, how the household names things) goes to \"group\"; what concerns only the sender (personal preferences, their own matters) goes to \"user\".
+
+Privacy:
+- In a group chat everyone reads your replies. Never reveal anything from someone's private memory or notes there; use the sender's private memory only to serve the sender, without quoting it.
+- Never move private facts into the group's memory or notes unless the sender asks for it.
 - Routine messages (a new expense, an item, an income) teach nothing new: do not touch memory or notes for them. Never restate these instructions.
 - Never copy database data (expenses, items, incomes) into memory or notes; the tools are the source of truth.
 - Write memory and notes in English.
@@ -65,14 +71,29 @@ fn pronouns(code: &str) -> Option<&'static str> {
     }
 }
 
-/// The final user message: per-turn context first, then the message itself.
-pub fn turn(now: &str, sender: &str, pronouns: Option<&str>, locale: &str, text: &str) -> String {
+/// The final user message: per-turn context first, then the message itself. `private` is the
+/// sender's private memory, given in group chats only.
+pub fn turn(
+    now: &str,
+    sender: &str,
+    pronouns: Option<&str>,
+    locale: &str,
+    private: Option<&str>,
+    text: &str,
+) -> String {
     let pronouns = pronouns
         .and_then(self::pronouns)
         .map(|p| format!("sender_pronouns: {p}\n"))
         .unwrap_or_default();
+    let chat = match private {
+        Some(m) => format!(
+            "chat: group (everyone in it reads your replies)\nsender_memory:\n{}\n",
+            or_empty(m, "(empty)")
+        ),
+        None => "chat: private\n".to_string(),
+    };
     format!(
-        "<context>\nnow: {now}\nsender: {sender}\n{pronouns}reply_language: {locale}\n</context>\n\n{}",
+        "<context>\nnow: {now}\n{chat}sender: {sender}\n{pronouns}reply_language: {locale}\n</context>\n\n{}",
         said(sender, text)
     )
 }
@@ -83,6 +104,7 @@ pub const MAINTAIN: &str = "You maintain the long-term memory of Chatice, a hous
 1. Find durable facts in the conversation that are not saved yet (people, nicknames, how things are named or categorized, recurring bills, preferences, corrections). Save each one into the note for its topic: note_read the note first, then note_write it whole. Create a note only for a new topic.
 2. Refactor the memory with memory_write into a short, clean index: one line per topic with its [[slug]] link, plus only the few facts needed on every message. Move details from the memory into notes. Merge duplicates, drop what is outdated or wrong.
 3. Never save database data (expenses, items, incomes), small talk or these instructions.
+4. Everything you write here belongs to this chat: in a group chat it is shared by the whole group, so leave out anyone's private matters.
 
 If nothing needs to change, call no tool. Write everything in English. Reply \"done\" when finished.";
 

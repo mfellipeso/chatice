@@ -4,18 +4,21 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+aes-gcm = "0.11.1"
 argon2 = "0.6.0"
 askama = "0.16.1"
 axum = "0.8.9"
 base64 = "0.22"
 chrono = "0.4.45"
 getrandom = "0.4.3"
+hmac = "0.13.0"
 include_dir = "0.7.4"
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 regex = "1.13.2"
 reqwest = { version = "0.13.5", features = ["json"] }
 rmcp = { version = "3.12.1", features = ["server", "macros", "transport-streamable-http-server"] }
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+# SQLCipher: the whole database file is encrypted (DB_KEY).
+rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl", "functions"] }
 rusqlite_migration = { version = "2.9.0", features = ["from-directory"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }

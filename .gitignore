@@ -8,3 +8,5 @@
 *.db.bak*
 /reports
 /research_notes
+# Database copies (plaintext backups included) never go to git.
+chatice.db*

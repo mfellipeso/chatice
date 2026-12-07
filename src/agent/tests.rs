@@ -1,6 +1,6 @@
 use super::llm::{Llm, Message};
 use super::*;
-use crate::store::{self, conversation};
+use crate::store::{self, conversation, users::User};
 use axum::{Json, Router, extract::State, routing::post};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -40,23 +40,35 @@ pub(crate) async fn fake(
     (url, requests)
 }
 
-static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// A household user for agent tests: Ana is user 1, anyone else user 2.
+pub(crate) fn user(name: &str, pronouns: Option<&str>, locale: &str) -> User {
+    User {
+        id: if name == "Ana" { 1 } else { 2 },
+        username: name.to_lowercase(),
+        display_name: name.into(),
+        locale: locale.into(),
+        pronouns: pronouns.map(Into::into),
+    }
+}
+
+fn ana() -> User {
+    user("Ana", None, "pt-BR")
+}
+
+/// The stored memory of `scope`.
+fn mem(a: &Agent, scope: &str) -> String {
+    store::with(&a.db, |c| notes::memory(c, scope).unwrap()).unwrap()
+}
 
 pub(crate) fn agent(url: String) -> Agent {
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let memory = std::env::temp_dir().join(format!("chatice-agent-{}-{n}.md", std::process::id()));
-    let _ = std::fs::remove_file(&memory);
-    let notes = memory.with_extension("notes");
-    let _ = std::fs::remove_dir_all(&notes);
     let llm = Llm {
         base_url: url,
         api_key: "k".into(),
         model: "m".into(),
         http: reqwest::Client::new(),
     };
-    let mut a = Agent::new(store::open(":memory:").unwrap(), llm, memory);
+    let mut a = Agent::new(store::open(":memory:", "").unwrap(), llm);
     a.max_steps = 4;
-    a.notes_dir = notes;
     a
 }
 
@@ -99,7 +111,7 @@ async fn runs_tool_calls_and_returns_final_reply() {
     .await;
     let a = agent(url);
     let turn = a
-        .handle("chat", "Ana", None, "pt-BR", "out of coffee")
+        .handle("chat", false, &ana(), "out of coffee")
         .await
         .unwrap();
     assert_eq!(turn.reply, "Added.");
@@ -151,7 +163,7 @@ async fn tool_errors_are_fed_back_to_the_model() {
     ))
     .await;
     let turn = agent(url)
-        .handle("chat", "Ana", None, "pt-BR", "list")
+        .handle("chat", false, &ana(), "list")
         .await
         .unwrap();
     assert_eq!(turn.reply, "Sorry.");
@@ -167,7 +179,7 @@ async fn tool_errors_are_fed_back_to_the_model() {
 async fn stops_after_max_steps() {
     let (url, requests) = fake(|_| tool_call("shopping_items_list", json!({}))).await;
     let turn = agent(url)
-        .handle("chat", "Ana", None, "pt-BR", "loop")
+        .handle("chat", false, &ana(), "loop")
         .await
         .unwrap();
     assert_eq!(turn.calls.len(), 4);
@@ -185,13 +197,13 @@ async fn history_keeps_only_user_and_assistant_text_per_chat() {
     ))
     .await;
     let a = agent(url);
-    a.handle("group", "Ana", None, "pt-BR", "what is missing?")
+    a.handle("group", false, &ana(), "what is missing?")
         .await
         .unwrap();
-    a.handle("group", "Bob", None, "pt-BR", "and now?")
+    a.handle("group", false, &user("Bob", None, "pt-BR"), "and now?")
         .await
         .unwrap();
-    a.handle("private", "Bob", None, "pt-BR", "hi")
+    a.handle("private", false, &user("Bob", None, "pt-BR"), "hi")
         .await
         .unwrap();
 
@@ -224,7 +236,7 @@ async fn compacts_history_with_a_summary() {
     a.max_history = 4;
     a.keep = 2;
     for i in 0..3 {
-        a.handle("chat", "Ana", None, "pt-BR", &format!("msg {i}"))
+        a.handle("chat", false, &ana(), &format!("msg {i}"))
             .await
             .unwrap();
     }
@@ -237,9 +249,7 @@ async fn compacts_history_with_a_summary() {
         assert!(conversation::history(&c, "chat").unwrap().len() <= 4);
     }
 
-    a.handle("chat", "Ana", None, "pt-BR", "after")
-        .await
-        .unwrap();
+    a.handle("chat", false, &ana(), "after").await.unwrap();
     let reqs = requests.lock().unwrap();
     let last = reqs.last().unwrap();
     assert!(
@@ -253,7 +263,7 @@ async fn compacts_history_with_a_summary() {
 #[tokio::test]
 async fn llm_failure_is_an_error_and_not_stored() {
     let a = agent("http://127.0.0.1:9".into());
-    assert!(a.handle("chat", "Ana", None, "pt-BR", "hi").await.is_err());
+    assert!(a.handle("chat", false, &ana(), "hi").await.is_err());
     let c = a.db.lock().unwrap();
     assert!(conversation::history(&c, "chat").unwrap().is_empty());
 }
@@ -276,17 +286,12 @@ async fn memory_write_persists_and_is_injected_into_the_prompt() {
     .await;
     let a = agent(url);
     let turn = a
-        .handle("chat", "Ana", None, "pt-BR", "remember that")
+        .handle("chat", false, &ana(), "remember that")
         .await
         .unwrap();
     assert_eq!(turn.calls[0].0, "memory_write");
-    assert_eq!(
-        std::fs::read_to_string(&a.memory_path).unwrap(),
-        "- Ana calls the market 'mercadinho'"
-    );
-    a.handle("chat", "Ana", None, "pt-BR", "again")
-        .await
-        .unwrap();
+    assert_eq!(mem(&a, "user:1"), "- Ana calls the market 'mercadinho'");
+    a.handle("chat", false, &ana(), "again").await.unwrap();
     let reqs = requests.lock().unwrap();
     let system = reqs.last().unwrap()["messages"][1]["content"]
         .as_str()
@@ -299,10 +304,19 @@ async fn memory_write_persists_and_is_injected_into_the_prompt() {
 async fn memory_read_returns_the_file() {
     let (url, requests) = fake(call_then("memory_read", json!({}), "ok")).await;
     let a = agent(url);
-    std::fs::write(&a.memory_path, "- Bob pays the internet bill").unwrap();
-    a.handle("chat", "Bob", None, "pt-BR", "what do you know?")
-        .await
-        .unwrap();
+    store::with(&a.db, |c| {
+        notes::set_memory(c, "user:2", "- Bob pays the internet bill")
+    })
+    .unwrap()
+    .unwrap();
+    a.handle(
+        "chat",
+        false,
+        &user("Bob", None, "pt-BR"),
+        "what do you know?",
+    )
+    .await
+    .unwrap();
     let reqs = requests.lock().unwrap();
     let tool_msg = reqs[1]["messages"]
         .as_array()
@@ -329,18 +343,22 @@ async fn turns_llm_rounds_and_memory_writes_are_logged() {
     ))
     .await;
     agent(url)
-        .handle("group-1", "Ana", None, "pt-BR", "remember")
+        .handle("group-1", false, &ana(), "remember")
         .await
         .unwrap();
 
+    // Logs carry sizes and a keyed hash of the chat, never texts, names or chat ids.
     let received = logs.events("message received");
-    assert_eq!(received[0]["chat"], "group-1");
-    assert_eq!(received[0]["sender"], "Ana");
+    assert_eq!(received[0]["chat"], &crate::auth::mac("group-1")[..12]);
+    assert_eq!(received[0]["user"], 1);
+    assert_eq!(received[0]["chars"], 8);
+    assert!(received[0].get("text").is_none() && received[0].get("sender").is_none());
     assert_eq!(logs.events("llm round").len(), 2);
     assert!(logs.events("llm round")[0]["ms"].is_number());
     assert_eq!(logs.events("memory written").len(), 1);
     let replied = logs.events("reply sent");
-    assert_eq!(replied[0]["reply"], "Done.");
+    assert!(replied[0].get("reply").is_none());
+    assert_eq!(replied[0]["chars"], 5);
     assert_eq!(replied[0]["tool_calls"], 1);
 }
 
@@ -348,7 +366,7 @@ async fn turns_llm_rounds_and_memory_writes_are_logged() {
 async fn llm_failures_are_logged_as_errors() {
     let (_guard, logs) = crate::logging::capture::start();
     agent("http://127.0.0.1:9".into())
-        .handle("c", "Ana", None, "pt-BR", "hi")
+        .handle("c", false, &ana(), "hi")
         .await
         .unwrap_err();
     let failed = logs.events("turn failed");
@@ -360,10 +378,8 @@ async fn llm_failures_are_logged_as_errors() {
 async fn variable_context_goes_last_so_the_prompt_prefix_stays_cacheable() {
     let (url, requests) = fake(|_| text("ok")).await;
     let a = agent(url);
-    a.handle("chat", "Ana", None, "pt-BR", "first")
-        .await
-        .unwrap();
-    a.handle("chat", "Bob", Some("they"), "en", "second")
+    a.handle("chat", false, &ana(), "first").await.unwrap();
+    a.handle("chat", false, &user("Bob", Some("they"), "en"), "second")
         .await
         .unwrap();
     let reqs = requests.lock().unwrap();
@@ -419,17 +435,12 @@ async fn note_write_creates_a_note_the_memory_can_link() {
     })
     .await;
     let a = agent(url);
-    a.handle("chat", "Ana", None, "pt-BR", "the big market is Assai")
+    a.handle("chat", false, &ana(), "the big market is Assai")
         .await
         .unwrap();
-    assert_eq!(
-        notes::read(&a.notes_dir, "market").unwrap(),
-        "# Markets\nBig market = Assai"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&a.memory_path).unwrap(),
-        "- Market names: [[market]]"
-    );
+    let market = store::with(&a.db, |c| notes::read(c, "user:1", "market")).unwrap();
+    assert_eq!(market.unwrap(), "# Markets\nBig market = Assai");
+    assert_eq!(mem(&a, "user:1"), "- Market names: [[market]]");
 }
 
 #[tokio::test]
@@ -441,10 +452,8 @@ async fn memory_write_rejects_links_to_missing_notes() {
     ))
     .await;
     let a = agent(url);
-    a.handle("chat", "Ana", None, "pt-BR", "remember")
-        .await
-        .unwrap();
-    assert!(!a.memory_path.exists());
+    a.handle("chat", false, &ana(), "remember").await.unwrap();
+    assert!(mem(&a, "user:1").is_empty());
     let reqs = requests.lock().unwrap();
     let out = reqs[1]["messages"].as_array().unwrap().last().unwrap()["content"]
         .as_str()
@@ -468,8 +477,12 @@ async fn note_list_and_read_return_notes() {
     })
     .await;
     let a = agent(url);
-    notes::write(&a.notes_dir, "bills", "# Bills\nInternet: Bob").unwrap();
-    a.handle("chat", "Bob", None, "pt-BR", "what bills?")
+    store::with(&a.db, |c| {
+        notes::write(c, "user:2", "bills", "# Bills\nInternet: Bob")
+    })
+    .unwrap()
+    .unwrap();
+    a.handle("chat", false, &user("Bob", None, "pt-BR"), "what bills?")
         .await
         .unwrap();
     let reqs = requests.lock().unwrap();
@@ -514,16 +527,18 @@ async fn compaction_runs_a_maintenance_round_that_saves_notes_and_refactors_memo
     let mut a = agent(url);
     a.max_history = 4;
     a.keep = 2;
-    std::fs::write(
-        &a.memory_path,
-        "- Ana is vegan (long detail that belongs in a note)",
-    )
+    store::with(&a.db, |c| {
+        notes::set_memory(
+            c,
+            "user:1",
+            "- Ana is vegan (long detail that belongs in a note)",
+        )
+    })
+    .unwrap()
     .unwrap();
-    a.handle("chat", "Ana", None, "pt-BR", "I am vegan")
-        .await
-        .unwrap();
+    a.handle("chat", false, &ana(), "I am vegan").await.unwrap();
     for i in 0..2 {
-        a.handle("chat", "Ana", None, "pt-BR", &format!("msg {i}"))
+        a.handle("chat", false, &ana(), &format!("msg {i}"))
             .await
             .unwrap();
     }
@@ -559,14 +574,9 @@ async fn compaction_runs_a_maintenance_round_that_saves_notes_and_refactors_memo
         "current memory is shown: {input}"
     );
     drop(reqs);
-    assert_eq!(
-        notes::read(&a.notes_dir, "people").unwrap(),
-        "# People\nAna is vegan"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&a.memory_path).unwrap(),
-        "- Household: [[people]]"
-    );
+    let people = store::with(&a.db, |c| notes::read(c, "user:1", "people")).unwrap();
+    assert_eq!(people.unwrap(), "# People\nAna is vegan");
+    assert_eq!(mem(&a, "user:1"), "- Household: [[people]]");
 }
 
 #[test]
@@ -614,7 +624,7 @@ async fn tool_search_gives_schemas_and_tool_use_runs_the_registry_tool() {
     .await;
     let a = agent(url);
     let turn = a
-        .handle("chat", "Ana", None, "pt-BR", "out of coffee")
+        .handle("chat", false, &ana(), "out of coffee")
         .await
         .unwrap();
     assert_eq!(turn.reply, "Added.");
@@ -640,4 +650,74 @@ async fn tool_search_gives_schemas_and_tool_use_runs_the_registry_tool() {
         fetched[0]["parameters"]["properties"]["item"].is_object(),
         "each hit carries its input schema"
     );
+}
+
+#[tokio::test]
+async fn group_memory_is_shared_and_private_memory_follows_its_owner() {
+    let (url, requests) = fake(|req| {
+        let msgs = req["messages"].as_array().unwrap();
+        let asked = msgs.iter().rev().find(|m| m["role"] == "user").unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("Ana: remember");
+        if !asked {
+            return text("ok");
+        }
+        match msgs.iter().filter(|m| m["role"] == "tool").count() {
+            0 => tool_call(
+                "memory_write",
+                json!({"scope": "group", "content": "- Internet: split 50/50"}),
+            ),
+            1 => tool_call(
+                "memory_write",
+                json!({"scope": "user", "content": "- Ana likes round numbers"}),
+            ),
+            _ => text("Noted."),
+        }
+    })
+    .await;
+    let a = agent(url);
+    let bob = user("Bob", None, "pt-BR");
+    a.handle("g1", true, &ana(), "remember").await.unwrap();
+    assert_eq!(mem(&a, "group:g1"), "- Internet: split 50/50");
+    assert_eq!(mem(&a, "user:1"), "- Ana likes round numbers");
+    a.handle("g1", true, &bob, "hi").await.unwrap();
+    a.handle("dm-bob", false, &bob, "hi").await.unwrap();
+    a.handle("g2", true, &ana(), "hi").await.unwrap();
+
+    let reqs = requests.lock().unwrap();
+    let sent = |i: usize| reqs[i]["messages"].to_string();
+    // Requests 0-2 are Ana's turn; then Bob in g1, Bob in private, Ana in g2.
+    assert!(sent(3).contains("split 50/50"), "the group sees its memory");
+    assert!(
+        !sent(3).contains("round numbers"),
+        "but not Ana's private memory"
+    );
+    assert!(sent(3).contains("chat: group"));
+    assert!(
+        !sent(4).contains("split 50/50"),
+        "private chats never see group memory"
+    );
+    assert!(sent(4).contains("chat: private"));
+    assert!(
+        sent(5).contains("round numbers"),
+        "Ana's private memory follows her"
+    );
+    assert!(!sent(5).contains("split 50/50"), "g1's memory stays in g1");
+}
+
+#[tokio::test]
+async fn the_group_scope_does_not_exist_in_private_chats() {
+    let (url, requests) = fake(call_then(
+        "memory_write",
+        json!({"scope": "group", "content": "- x"}),
+        "ok",
+    ))
+    .await;
+    let a = agent(url);
+    a.handle("dm", false, &ana(), "remember").await.unwrap();
+    assert!(mem(&a, "user:1").is_empty() && mem(&a, "group:dm").is_empty());
+    let reqs = requests.lock().unwrap();
+    let out = reqs[1]["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+    assert!(out.contains("group chat"), "{out}");
 }

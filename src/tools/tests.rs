@@ -3,7 +3,7 @@ use crate::store::open;
 use serde_json::json;
 
 fn db() -> Db {
-    open(":memory:").unwrap()
+    open(":memory:", "").unwrap()
 }
 
 fn expense(db: &Db, amount: f64, description: &str, person: &str, date: &str) -> Value {

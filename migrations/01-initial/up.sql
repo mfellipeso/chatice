@@ -117,9 +117,11 @@ CREATE TABLE contacts (
 CREATE UNIQUE INDEX contacts_phone ON contacts (channel, phone_key) WHERE verified = 1;
 CREATE UNIQUE INDEX contacts_chat ON contacts (channel, chat_id) WHERE verified = 1;
 -- Phones Telegram accounts shared with the bot (contact button), kept until a user verifies one.
+-- phone_key and chat_id are keyed hashes for lookups; chat is the sealed account id to send to.
 CREATE TABLE telegram_shares (
     phone_key TEXT PRIMARY KEY,
-    chat_id TEXT NOT NULL UNIQUE
+    chat_id TEXT NOT NULL UNIQUE,
+    chat TEXT NOT NULL
 );
 CREATE TABLE sessions (
     token_hash TEXT PRIMARY KEY,
@@ -136,4 +138,15 @@ CREATE INDEX conversation_chat ON conversation (chat, id);
 CREATE TABLE conversation_summary (
     chat TEXT PRIMARY KEY,
     summary TEXT NOT NULL
+);
+-- The agent's long-term memory (a short index) and notes, per scope: one person or one group chat.
+CREATE TABLE memories (
+    scope TEXT PRIMARY KEY,
+    content TEXT NOT NULL
+);
+CREATE TABLE notes (
+    scope TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (scope, slug)
 );

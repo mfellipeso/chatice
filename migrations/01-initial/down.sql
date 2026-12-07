@@ -1,3 +1,5 @@
+DROP TABLE notes;
+DROP TABLE memories;
 DROP TABLE card_bills;
 DROP INDEX transactions_card;
 DROP INDEX transactions_date;

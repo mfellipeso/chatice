@@ -1,7 +1,11 @@
 //! Each user's phone per chat channel (WhatsApp, Telegram), confirmed with a 6-digit code sent
 //! through that channel. Only verified contacts identify a sender.
+//!
+//! Phones and Telegram ids are stored sealed (`auth::seal`) where they must be read back and as
+//! keyed hashes (`auth::mac`) where they are looked up; codes only as keyed hashes.
 
 use super::users::{self, User};
+use crate::auth::{mac, seal};
 use rusqlite::{Connection, OptionalExtension};
 
 pub const WHATSAPP: &str = "whatsapp";
@@ -72,7 +76,7 @@ pub fn of(c: &Connection, user_id: i64) -> rusqlite::Result<Contacts> {
     let mut all = Contacts::default();
     for row in stmt.query_map([user_id], |r| {
         let contact = Contact {
-            phone: r.get(1)?,
+            phone: super::unsealed(r, 1)?,
             verified: r.get(2)?,
             pending: r.get(3)?,
         };
@@ -107,7 +111,7 @@ pub fn set(c: &Connection, user_id: i64, channel: &str, raw: &str) -> Result<boo
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let key = (!phone.is_empty()).then(|| phone_key(&phone));
+    let key = (!phone.is_empty()).then(|| mac(&phone_key(&phone)));
     if current == key {
         return Ok(false);
     }
@@ -121,7 +125,7 @@ pub fn set(c: &Connection, user_id: i64, channel: &str, raw: &str) -> Result<boo
              ON CONFLICT (user_id, channel) DO UPDATE SET phone = excluded.phone,
              phone_key = excluded.phone_key, chat_id = NULL, verified = 0, code_hash = NULL,
              code_expires_at = NULL, code_attempts = 0",
-            (user_id, channel, &phone, key),
+            (user_id, channel, seal(&phone), key),
         ),
     };
     done.map_err(|e| e.to_string())?;
@@ -136,7 +140,7 @@ pub fn issue_code(c: &Connection, user_id: i64, channel: &str) -> rusqlite::Resu
         "UPDATE contacts SET code_hash = ?1, code_expires_at = datetime('now', '+15 minutes'),
          code_attempts = 0 WHERE user_id = ?2 AND channel = ?3 AND verified = 0
          AND (code_expires_at IS NULL OR code_expires_at < datetime('now', '+14 minutes'))",
-        (crate::auth::sha256_hex(&code), user_id, channel),
+        (mac(&code), user_id, channel),
     )?;
     Ok((issued == 1).then_some(code))
 }
@@ -146,7 +150,7 @@ pub fn issue_code(c: &Connection, user_id: i64, channel: &str) -> rusqlite::Resu
 pub fn confirm(c: &Connection, user_id: i64, channel: &str, code: &str) -> rusqlite::Result<bool> {
     let pending = "user_id = ?1 AND channel = ?2 AND code_hash IS NOT NULL
         AND code_expires_at > datetime('now') AND code_attempts < ?3";
-    let hash = crate::auth::sha256_hex(code.trim());
+    let hash = mac(code.trim());
     let matches: bool = c.query_row(
         &format!("SELECT EXISTS (SELECT 1 FROM contacts WHERE {pending} AND code_hash = ?4)"),
         (user_id, channel, MAX_ATTEMPTS, &hash),
@@ -189,8 +193,8 @@ pub fn confirm(c: &Connection, user_id: i64, channel: &str, code: &str) -> rusql
 /// The user behind a verified contact: `address` is a phone on WhatsApp, a user id on Telegram.
 pub fn user(c: &Connection, channel: &str, address: &str) -> rusqlite::Result<Option<User>> {
     let (column, key) = match channel {
-        WHATSAPP => ("phone_key", phone_key(&normalize_phone(address))),
-        _ => ("chat_id", address.to_string()),
+        WHATSAPP => ("phone_key", mac(&phone_key(&normalize_phone(address)))),
+        _ => ("chat_id", mac(address)),
     };
     users::one(
         c,
@@ -209,14 +213,14 @@ pub fn share_telegram(
     phone: &str,
     chat_id: &str,
 ) -> rusqlite::Result<Option<User>> {
-    let key = phone_key(&normalize_phone(phone));
+    let (key, id) = (mac(&phone_key(&normalize_phone(phone))), mac(chat_id));
     c.execute(
         "DELETE FROM telegram_shares WHERE phone_key = ?1 OR chat_id = ?2",
-        (&key, chat_id),
+        (&key, &id),
     )?;
     c.execute(
-        "INSERT INTO telegram_shares (phone_key, chat_id) VALUES (?1, ?2)",
-        (&key, chat_id),
+        "INSERT INTO telegram_shares (phone_key, chat_id, chat) VALUES (?1, ?2, ?3)",
+        (&key, &id, seal(chat_id)),
     )?;
     user(c, TELEGRAM, chat_id)
 }
@@ -224,17 +228,19 @@ pub fn share_telegram(
 /// The Telegram account that shared the user's Telegram phone, now tied to their contact so the
 /// code can be sent there. None until that phone was shared with the bot.
 pub fn telegram_chat(c: &Connection, user_id: i64) -> rusqlite::Result<Option<String>> {
-    let chat: Option<String> = c
+    let share: Option<(String, String)> = c
         .query_row(
-            "SELECT s.chat_id FROM contacts k JOIN telegram_shares s ON s.phone_key = k.phone_key
+            "SELECT s.chat_id, s.chat FROM contacts k
+             JOIN telegram_shares s ON s.phone_key = k.phone_key
              WHERE k.user_id = ?1 AND k.channel = 'telegram'",
             [user_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, super::unsealed(r, 1)?)),
         )
         .optional()?;
+    let (id, chat) = share.unzip();
     c.execute(
         "UPDATE contacts SET chat_id = ?2 WHERE user_id = ?1 AND channel = 'telegram'",
-        (user_id, &chat),
+        (user_id, &id),
     )?;
     Ok(chat)
 }
@@ -256,6 +262,33 @@ mod tests {
         )
         .unwrap();
         (c, ana)
+    }
+
+    #[test]
+    fn phones_telegram_ids_and_codes_are_stored_sealed() {
+        let (c, ana) = setup();
+        set(&c, ana.id, TELEGRAM, "5511987654321").unwrap();
+        share_telegram(&c, "+55 11 98765-4321", "777001").unwrap();
+        assert_eq!(
+            telegram_chat(&c, ana.id).unwrap().as_deref(),
+            Some("777001")
+        );
+        let code = issue_code(&c, ana.id, TELEGRAM).unwrap().unwrap();
+        let raw = |sql: &str| -> String { c.query_row(sql, [], |r| r.get(0)).unwrap() };
+        for stored in [
+            raw("SELECT phone || phone_key || chat_id || code_hash FROM contacts"),
+            raw("SELECT phone_key || chat_id || chat FROM telegram_shares"),
+        ] {
+            for secret in ["87654321", "777001", code.as_str()] {
+                assert!(!stored.contains(secret), "{secret} in {stored}");
+            }
+        }
+        assert_eq!(
+            of(&c, ana.id).unwrap().telegram.unwrap().phone,
+            "5511987654321"
+        );
+        assert!(confirm(&c, ana.id, TELEGRAM, &code).unwrap());
+        assert_eq!(user(&c, TELEGRAM, "777001").unwrap().unwrap().id, ana.id);
     }
 
     #[test]

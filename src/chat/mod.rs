@@ -38,6 +38,7 @@ fn route<'a>(
         return Action::Ignore;
     }
     if m.is_group && !allowed.iter().any(|c| c == m.chat) {
+        // The group id is logged so it can be added to ALLOWED_CHATS.
         info!(
             chat = m.chat,
             "ignored message from a group not in ALLOWED_CHATS"
@@ -103,17 +104,11 @@ pub async fn respond(
     match route(m, allowed, user) {
         Action::Ignore => None,
         Action::Unregistered => {
-            info!(chat = m.chat, channel, address, "unregistered sender");
+            info!(channel, "unregistered sender");
             Some(Reply::Unregistered)
         }
         Action::Handle(text, u) => agent
-            .handle(
-                m.chat,
-                &u.display_name,
-                u.pronouns.as_deref(),
-                &u.locale,
-                text,
-            )
+            .handle(m.chat, m.is_group, &u, text)
             .await
             .ok() // already logged by the agent
             .map(|turn| Reply::Text(turn.reply)),

@@ -3,20 +3,17 @@
 #[cfg(test)]
 mod evals;
 pub mod llm;
-mod memory;
-mod notes;
 mod prompt;
 
 #[cfg(test)]
 pub(crate) mod tests;
 
-use crate::store::{Db, conversation};
+use crate::store::{Db, conversation, notes, users::User};
 use crate::tools;
 use llm::{Llm, Message};
-use memory::{MemoryRead, MemoryWrite};
-use notes::{NoteList, NoteRead, NoteWrite};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 use std::time::Instant;
 use tokio::sync::Mutex;
 use tracing::{error, info, warn};
@@ -30,10 +27,6 @@ pub struct Agent {
     pub max_history: usize,
     /// Turns kept verbatim after compaction.
     pub keep: usize,
-    /// Long-term memory file: a short index of [[notes]].
-    pub memory_path: PathBuf,
-    /// One markdown file per note.
-    pub notes_dir: PathBuf,
     /// One message at a time keeps per-chat history consistent.
     // ponytail: global lock, per-chat locks if two chats ever need to run in parallel.
     busy: Mutex<()>,
@@ -46,59 +39,112 @@ pub struct Turn {
     pub calls: Vec<(String, Value)>,
 }
 
+/// Whose memory and notes a tool call touches.
+#[derive(Deserialize, JsonSchema, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Scope {
+    /// Private to the sender.
+    User,
+    /// Shared by everyone in this group chat.
+    Group,
+}
+
+/// The scopes a turn may touch: the sender's (none while maintaining a group) and the group's.
+#[derive(Clone, Copy)]
+struct Scopes<'a> {
+    user: Option<i64>,
+    group: Option<&'a str>,
+}
+
+impl Scopes<'_> {
+    /// The scope a tool call means: the chat's own one (the group's in a group) by default.
+    fn pick(&self, requested: Option<Scope>) -> Result<String, String> {
+        match (requested, self.group, self.user) {
+            (Some(Scope::Group) | None, Some(chat), _) => Ok(notes::group(chat)),
+            (Some(Scope::Group), None, _) => {
+                Err("scope \"group\" only exists in a group chat: use \"user\"".into())
+            }
+            (_, _, Some(id)) => Ok(notes::user(id)),
+            _ => Err("only the group's memory can change here: use scope \"group\"".into()),
+        }
+    }
+
+    /// The chat's own scope: the group's, or the sender's in a private chat.
+    fn own(&self) -> String {
+        self.pick(None)
+            .expect("a turn always has a user or a group")
+    }
+}
+
+/// "user" or "group", for logs: scopes carry chat ids.
+fn kind(scope: &str) -> &str {
+    scope.split(':').next().unwrap_or_default()
+}
+
 /// Sent when the model keeps calling tools without ever answering.
 const FALLBACK: &str = "Sorry, I could not finish that. Could you rephrase?";
 
 impl Agent {
-    pub fn new(db: Db, llm: Llm, memory_path: PathBuf) -> Self {
+    pub fn new(db: Db, llm: Llm) -> Self {
         Self {
             db,
             llm,
             max_steps: 6,
             max_history: 40,
             keep: 10,
-            notes_dir: memory_path.with_file_name("notes"),
-            memory_path,
             busy: Mutex::new(()),
         }
     }
 
-    /// Handles one message from `sender` (with their pronoun code, if set), replying in `locale`.
+    /// Handles one message from `user` in `chat` (a group chat when `group`), replying in
+    /// their language. Logs carry no message text, only sizes.
     pub async fn handle(
         &self,
         chat: &str,
-        sender: &str,
-        pronouns: Option<&str>,
-        locale: &str,
+        group: bool,
+        user: &User,
         text: &str,
     ) -> Result<Turn, String> {
-        info!(chat, sender, locale, text, "message received");
-        let result = self.turn(chat, sender, pronouns, locale, text).await;
+        let chat_tag = &crate::auth::mac(chat)[..12];
+        info!(
+            chat = chat_tag,
+            group,
+            user = user.id,
+            chars = text.chars().count(),
+            "message received"
+        );
+        let result = self.turn(chat, group, user, text).await;
         match &result {
-            Ok(t) => info!(chat, reply = %t.reply, tool_calls = t.calls.len(), "reply sent"),
-            Err(e) => error!(chat, error = %e, "turn failed"),
+            Ok(t) => info!(
+                chat = chat_tag,
+                chars = t.reply.chars().count(),
+                tool_calls = t.calls.len(),
+                "reply sent"
+            ),
+            Err(e) => error!(chat = chat_tag, error = %e, "turn failed"),
         }
         result
     }
 
-    async fn turn(
-        &self,
-        chat: &str,
-        sender: &str,
-        pronouns: Option<&str>,
-        locale: &str,
-        text: &str,
-    ) -> Result<Turn, String> {
+    async fn turn(&self, chat: &str, group: bool, user: &User, text: &str) -> Result<Turn, String> {
         let _busy = self.busy.lock().await;
         let now = conversation::now();
-        let (summary, history) = self.with_db(|c| {
+        let scopes = Scopes {
+            user: Some(user.id),
+            group: group.then_some(chat),
+        };
+        let (summary, history, memory, private) = self.with_db(|c| {
             Ok((
                 conversation::summary(c, chat)?,
                 conversation::history(c, chat)?,
+                notes::memory(c, &scopes.own())?,
+                group
+                    .then(|| notes::memory(c, &notes::user(user.id)))
+                    .transpose()?,
             ))
         })?;
-        let memory = memory::read(&self.memory_path);
-        let user = prompt::said(sender, text);
+        let sender = user.display_name.as_str();
+        let said = prompt::said(sender, text);
 
         // Cache-friendly order: static, then slow-changing, then history, then per-turn.
         let mut messages = vec![
@@ -112,10 +158,17 @@ impl Agent {
         );
         messages.push(Message::new(
             "user",
-            prompt::turn(&now, sender, pronouns, locale, text),
+            prompt::turn(
+                &now,
+                sender,
+                user.pronouns.as_deref(),
+                &user.locale,
+                private.as_deref(),
+                text,
+            ),
         ));
 
-        let mut turn = self.tool_loop(&mut messages, tool_defs()).await?;
+        let mut turn = self.tool_loop(&mut messages, tool_defs(), scopes).await?;
         if turn.reply.is_empty() {
             turn.reply = self.chat(&messages, &[]).await?.content;
         }
@@ -125,20 +178,31 @@ impl Agent {
 
         // Cleanup: only the user text and the final answer are remembered; tool traffic is dropped.
         self.with_db(|c| {
-            conversation::append(c, chat, "user", &user)?;
+            conversation::append(c, chat, "user", &said)?;
             conversation::append(c, chat, "assistant", &turn.reply)
         })?;
         if history.len() + 2 > self.max_history {
             let mut stored = history;
-            stored.push(("user".into(), user));
+            stored.push(("user".into(), said));
             stored.push(("assistant".into(), turn.reply.clone()));
-            self.compact(chat, summary.as_deref(), &stored).await?;
+            // In a group, what is folded away belongs to the group, not to the last sender.
+            let owner = Scopes {
+                user: (!group).then_some(user.id),
+                ..scopes
+            };
+            self.compact(chat, owner, summary.as_deref(), &stored)
+                .await?;
         }
         Ok(turn)
     }
 
     /// Calls the model until it answers with text or `max_steps` tool rounds pass.
-    async fn tool_loop(&self, messages: &mut Vec<Message>, defs: &[Value]) -> Result<Turn, String> {
+    async fn tool_loop(
+        &self,
+        messages: &mut Vec<Message>,
+        defs: &[Value],
+        scopes: Scopes<'_>,
+    ) -> Result<Turn, String> {
         let mut turn = Turn::default();
         for _ in 0..self.max_steps {
             let reply = self.chat(messages, defs).await?;
@@ -158,7 +222,7 @@ impl Agent {
                     }
                     _ => (name.clone(), args.clone()),
                 });
-                let out = self.run_tool(&name, args);
+                let out = self.run_tool(&name, args, scopes);
                 let mut msg = Message::new("tool", out.to_string());
                 msg.tool_name = Some(name);
                 messages.push(msg);
@@ -169,13 +233,18 @@ impl Agent {
 
     /// Before turns leave the context: saves what must last into notes and refactors the
     /// memory into a short, clean index. Failures are logged; the conversation goes on.
-    async fn maintain(&self, transcript: &str) {
-        let index: Vec<String> = notes::list(&self.notes_dir)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(slug, title)| format!("- [[{slug}]] {title}"))
-            .collect();
-        let memory = memory::read(&self.memory_path);
+    async fn maintain(&self, transcript: &str, scopes: Scopes<'_>) {
+        let scope = scopes.own();
+        let (index, memory) = self
+            .with_db(|c| {
+                let index: Vec<String> = notes::list(c, &scope)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(slug, title)| format!("- [[{slug}]] {title}"))
+                    .collect();
+                Ok((index, notes::memory(c, &scope)?))
+            })
+            .unwrap_or_default();
         let input = format!(
             "Current memory:\n{}\n\nNotes:\n{}\n\nConversation leaving the context:\n{transcript}",
             prompt::or_empty(&memory, "(empty)"),
@@ -186,7 +255,10 @@ impl Agent {
             Message::new("user", input),
         ];
         // Memory and note tools only: build_tool_defs lists them first.
-        match self.tool_loop(&mut messages, &tool_defs()[..5]).await {
+        match self
+            .tool_loop(&mut messages, &tool_defs()[..5], scopes)
+            .await
+        {
             Ok(t) => info!(tool_calls = t.calls.len(), "memory maintained"),
             Err(e) => warn!(error = %e, "memory maintenance failed"),
         }
@@ -196,6 +268,7 @@ impl Agent {
     async fn compact(
         &self,
         chat: &str,
+        scopes: Scopes<'_>,
         previous: Option<&str>,
         stored: &[(String, String)],
     ) -> Result<(), String> {
@@ -213,10 +286,14 @@ impl Agent {
             Message::new("system", prompt::COMPACT),
             Message::new("user", input),
         ];
-        self.maintain(&transcript).await;
+        self.maintain(&transcript, scopes).await;
         let summary = self.chat(&messages, &[]).await?.content;
         self.with_db(|c| conversation::compact(c, chat, self.keep, &summary))?;
-        info!(chat, compacted = old.len(), "history compacted");
+        info!(
+            chat = &crate::auth::mac(chat)[..12],
+            compacted = old.len(),
+            "history compacted"
+        );
         Ok(())
     }
 
@@ -239,33 +316,38 @@ impl Agent {
         result
     }
 
-    fn run_tool(&self, name: &str, args: Value) -> Value {
+    fn run_tool(&self, name: &str, args: Value, scopes: Scopes<'_>) -> Value {
+        let db = |f: &dyn Fn(&rusqlite::Connection) -> Result<Value, String>| {
+            crate::store::with(&self.db, |c| f(c)).and_then(|r| r)
+        };
         let result = match name {
-            "memory_read" => Ok(json!({"content": memory::read(&self.memory_path)})),
-            "memory_write" => tools::args::<MemoryWrite>(args)
-                .and_then(|a| {
-                    let missing = notes::missing_links(&self.notes_dir, &a.content);
-                    if !missing.is_empty() {
-                        return Err(format!(
-                            "memory links to missing notes {missing:?}: create them with note_write first"
-                        ));
-                    }
-                    memory::write(&self.memory_path, &a.content)?;
-                    info!(chars = a.content.chars().count(), "memory written");
-                    Ok(())
-                })
-                .map(|_| json!({"ok": true})),
-            "note_list" => notes::list(&self.notes_dir).map(|n| {
-                json!(n.into_iter().map(|(slug, title)| json!({"slug": slug, "title": title})).collect::<Vec<_>>())
+            "memory_read" => tools::args::<MemoryRead>(args).and_then(|a| {
+                let scope = scopes.pick(a.scope)?;
+                db(&|c| Ok(json!({"content": notes::memory(c, &scope).map_err(|e| e.to_string())?})))
             }),
-            "note_read" => tools::args::<NoteRead>(args)
-                .and_then(|a| notes::read(&self.notes_dir, &a.slug).map(|c| json!({"slug": a.slug, "content": c}))),
-            "note_write" => tools::args::<NoteWrite>(args)
-                .and_then(|a| {
-                    notes::write(&self.notes_dir, &a.slug, &a.content)?;
-                    info!(slug = %a.slug, chars = a.content.chars().count(), "note written");
-                    Ok(json!({"ok": true}))
-                }),
+            "memory_write" => tools::args::<MemoryWrite>(args).and_then(|a| {
+                let scope = scopes.pick(a.scope)?;
+                db(&|c| notes::set_memory(c, &scope, &a.content).map(|_| json!({"ok": true})))?;
+                info!(scope = kind(&scope), chars = a.content.chars().count(), "memory written");
+                Ok(json!({"ok": true}))
+            }),
+            "note_list" => tools::args::<NoteList>(args).and_then(|a| {
+                let scope = scopes.pick(a.scope)?;
+                db(&|c| {
+                    let n = notes::list(c, &scope)?;
+                    Ok(json!(n.into_iter().map(|(slug, title)| json!({"slug": slug, "title": title})).collect::<Vec<_>>()))
+                })
+            }),
+            "note_read" => tools::args::<NoteRead>(args).and_then(|a| {
+                let scope = scopes.pick(a.scope)?;
+                db(&|c| notes::read(c, &scope, &a.slug).map(|content| json!({"slug": a.slug, "content": content})))
+            }),
+            "note_write" => tools::args::<NoteWrite>(args).and_then(|a| {
+                let scope = scopes.pick(a.scope)?;
+                db(&|c| notes::write(c, &scope, &a.slug, &a.content).map(|_| json!({"ok": true})))?;
+                info!(scope = kind(&scope), slug = %a.slug, chars = a.content.chars().count(), "note written");
+                Ok(json!({"ok": true}))
+            }),
             "tool_search" => tools::args::<ToolSearch>(args)
                 .map(|a| json!(search_tools(&a.query, a.limit.unwrap_or(5).clamp(1, 20)))),
             "tool_use" => tools::args::<ToolUse>(args)
@@ -282,6 +364,44 @@ impl Agent {
     ) -> Result<T, String> {
         crate::store::with(&self.db, f)?.map_err(|e| e.to_string())
     }
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct MemoryRead {
+    /// "group": the memory shared with everyone in this group chat; "user": the sender's private one. Default: group in a group chat, user in a private chat.
+    scope: Option<Scope>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct MemoryWrite {
+    /// The complete new memory (markdown). Replaces the previous content.
+    content: String,
+    /// "group": shared with everyone in this group chat; "user": private to the sender. Default: group in a group chat, user in a private chat.
+    scope: Option<Scope>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct NoteList {
+    /// "group" or "user", as in memory_write.
+    scope: Option<Scope>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct NoteRead {
+    /// Note name: lowercase letters, digits and dashes (e.g. "recurring-bills").
+    slug: String,
+    /// "group" or "user", as in memory_write.
+    scope: Option<Scope>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct NoteWrite {
+    /// Note name: lowercase letters, digits and dashes (e.g. "recurring-bills").
+    slug: String,
+    /// The complete note (markdown, first line a "# Title"). Replaces the note; empty deletes it.
+    content: String,
+    /// "group": shared with everyone in this group chat; "user": private to the sender. Default: group in a group chat, user in a private chat.
+    scope: Option<Scope>,
 }
 
 /// tool_search input.
@@ -362,17 +482,17 @@ fn build_tool_defs() -> Vec<Value> {
     use tools::schema;
     // Order matters: maintain() takes the first five (memory and notes).
     [
-        ("memory_read", "Read your long-term memory file.", schema::<MemoryRead>()),
+        ("memory_read", "Read a long-term memory (the group's or the sender's).", schema::<MemoryRead>()),
         (
             "memory_write",
-            "Rewrite your long-term memory: a short index linking notes as [[slug]] (full replacement, markdown, English).",
+            "Rewrite a long-term memory, the group's or the sender's: a short index linking that scope's notes as [[slug]] (full replacement, markdown, English).",
             schema::<MemoryWrite>(),
         ),
-        ("note_list", "List your notes (slug and title).", schema::<NoteList>()),
+        ("note_list", "List the notes of a scope (slug and title).", schema::<NoteList>()),
         ("note_read", "Read one note.", schema::<NoteRead>()),
         (
             "note_write",
-            "Create or replace a note (full content, markdown, English). Empty content deletes it.",
+            "Create or replace a note in a scope (full content, markdown, English). Empty content deletes it.",
             schema::<NoteWrite>(),
         ),
         (

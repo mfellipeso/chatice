@@ -4,7 +4,7 @@
 use super::Agent;
 use super::llm::Llm;
 use crate::config::Config;
-use crate::store::{self, conversation};
+use crate::store::{self, conversation, notes};
 use crate::tools;
 use serde_json::{Value, json};
 
@@ -263,32 +263,14 @@ async fn evals() {
     let cfg = Config::from(|k| std::env::var(k).ok());
     let mut failures = vec![];
     let all = cases(&conversation::today()[..7]);
-    for (i, case) in all.iter().enumerate() {
-        let db = store::open(":memory:").unwrap();
+    for case in &all {
+        let db = store::open(":memory:", "").unwrap();
         for (tool, args) in &case.seed {
             tools::call(&db, tool, args.clone()).unwrap();
         }
-        let memory =
-            std::env::temp_dir().join(format!("chatice-eval-{}-{i}.md", std::process::id()));
-        let _ = std::fs::remove_file(&memory);
-        let llm = Llm {
-            base_url: cfg.ollama_base_url.clone(),
-            api_key: cfg.ollama_api_key.clone(),
-            model: cfg.ollama_model.clone(),
-            http: reqwest::Client::new(),
-        };
-        let mut agent = Agent::new(db, llm, memory.clone());
-        agent.notes_dir = memory.with_extension("notes");
-        let _ = std::fs::remove_dir_all(&agent.notes_dir);
-        let turn = agent
-            .handle(
-                "eval",
-                case.sender,
-                pronouns(case.sender),
-                "en",
-                case.message,
-            )
-            .await;
+        let agent = Agent::new(db, llm(&cfg));
+        let sender = super::tests::user(case.sender, pronouns(case.sender), "en");
+        let turn = agent.handle("eval", false, &sender, case.message).await;
         let (ok, detail) = match &turn {
             Err(e) => (false, format!("error: {e}")),
             Ok(t) => {
@@ -323,38 +305,53 @@ async fn evals() {
     assert!(failures.is_empty(), "failed: {failures:?}");
 }
 
-#[tokio::test]
-#[ignore = "calls the real model; run with `mise run evals`"]
-async fn evals_memory_maintenance() {
-    let cfg = Config::from(|k| std::env::var(k).ok());
-    let memory = std::env::temp_dir().join(format!("chatice-eval-maint-{}.md", std::process::id()));
-    std::fs::write(
-        &memory,
-        "- Ana and Bob live together.\n- Bob's employer pays on the 5th; his salary is net 6000; he likes to round amounts; he once asked to split the internet 50/50 instead of by income; the internet bill is Vivo and arrives on the 10th.",
-    )
-    .unwrap();
-    let llm = Llm {
+fn llm(cfg: &Config) -> Llm {
+    Llm {
         base_url: cfg.ollama_base_url.clone(),
         api_key: cfg.ollama_api_key.clone(),
         model: cfg.ollama_model.clone(),
         http: reqwest::Client::new(),
+    }
+}
+
+/// A scope's memory and notes, as one lowercase text.
+fn saved(agent: &Agent, scope: &str) -> String {
+    store::with(&agent.db, |c| {
+        let mut all = vec![notes::memory(c, scope).unwrap()];
+        for (slug, _) in notes::list(c, scope).unwrap() {
+            all.push(notes::read(c, scope, &slug).unwrap());
+        }
+        all.join("\n").to_lowercase()
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "calls the real model; run with `mise run evals`"]
+async fn evals_memory_maintenance() {
+    let cfg = Config::from(|k| std::env::var(k).ok());
+    let agent = Agent::new(store::open(":memory:", "").unwrap(), llm(&cfg));
+    let group = super::Scopes {
+        user: None,
+        group: Some("eval-group"),
     };
-    let mut agent = Agent::new(store::open(":memory:").unwrap(), llm, memory.clone());
-    agent.notes_dir = memory.with_extension("notes");
-    let _ = std::fs::remove_dir_all(&agent.notes_dir);
+    store::with(&agent.db, |c| {
+        notes::set_memory(
+            c,
+            &group.own(),
+            "- Ana and Bob live together.\n- Bob's employer pays on the 5th; his salary is net 6000; he likes to round amounts; he once asked to split the internet 50/50 instead of by income; the internet bill is Vivo and arrives on the 10th.",
+        )
+    })
+    .unwrap()
+    .unwrap();
     agent
-        .maintain("user: Ana: My mother Rosa visits every first Sunday; groceries for her go under 'family'\nassistant: Got it!\nuser: Bob: I paid 120 at the pharmacy\nassistant: Saved.")
+        .maintain("user: Ana: My mother Rosa visits every first Sunday; groceries for her go under 'family'\nassistant: Got it!\nuser: Bob: I paid 120 at the pharmacy\nassistant: Saved.", group)
         .await;
 
-    let notes = super::notes::list(&agent.notes_dir).unwrap();
-    let all_notes: String = notes
-        .iter()
-        .map(|(slug, _)| super::notes::read(&agent.notes_dir, slug).unwrap())
-        .collect::<Vec<_>>()
-        .join("\n")
-        .to_lowercase();
-    let mem = std::fs::read_to_string(&memory).unwrap_or_default();
-    println!("memory:\n{mem}\n\nnotes ({}):\n{all_notes}", notes.len());
+    let scope = group.own();
+    let mem = store::with(&agent.db, |c| notes::memory(c, &scope).unwrap()).unwrap();
+    let all_notes = saved(&agent, &scope).replace(&mem.to_lowercase(), "");
+    println!("memory:\n{mem}\n\nnotes:\n{all_notes}");
     assert!(
         all_notes.contains("rosa"),
         "the new durable fact went into a note"
@@ -373,4 +370,40 @@ async fn evals_memory_maintenance() {
         "memory was condensed into an index ({} chars)",
         mem.len()
     );
+}
+
+/// In a group chat the agent decides whose memory a fact belongs to.
+#[tokio::test]
+#[ignore = "calls the real model; run with `mise run evals`"]
+async fn evals_memory_scope() {
+    let cfg = Config::from(|k| std::env::var(k).ok());
+    let ana = super::tests::user("Ana", Some("she"), "pt-BR");
+    let (group, private) = (notes::group("eval-group"), notes::user(ana.id));
+    let mut failures = vec![];
+
+    let agent = Agent::new(store::open(":memory:", "").unwrap(), llm(&cfg));
+    let shared = "A partir de agora a conta de internet a gente sempre divide meio a meio, lembra disso pra todo mundo aqui";
+    let turn = agent.handle("eval-group", true, &ana, shared).await;
+    let (g, p) = (saved(&agent, &group), saved(&agent, &private));
+    println!(
+        "shared rule -> {:?}\n  group: {g}\n  private: {p}",
+        turn.map(|t| t.calls)
+    );
+    if !g.contains("internet") || p.contains("internet") {
+        failures.push("a household rule goes to the group's memory");
+    }
+
+    let agent = Agent::new(store::open(":memory:", "").unwrap(), llm(&cfg));
+    let personal =
+        "Ah, e eu pessoalmente prefiro que você me chame de Aninha, guarda isso só pra mim";
+    let turn = agent.handle("eval-group", true, &ana, personal).await;
+    let (g, p) = (saved(&agent, &group), saved(&agent, &private));
+    println!(
+        "personal -> {:?}\n  group: {g}\n  private: {p}",
+        turn.map(|t| t.calls)
+    );
+    if !p.contains("aninha") || g.contains("aninha") {
+        failures.push("a personal preference goes to the sender's private memory");
+    }
+    assert!(failures.is_empty(), "failed: {failures:?}");
 }

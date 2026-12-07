@@ -54,14 +54,22 @@ Rules:
 - Each user's preferred language lives in `users.locale` (default `pt-BR`) and reaches the model as `reply_language`; their pronouns (`users.pronouns`, optional) reach it as `sender_pronouns`.
 - The agent gets its own tools (memory, notes) up front; the application tools sit behind `tool_search` (regex terms, scored: exact name 10, name match 5, description matches up to 3; hits carry their schema) and `tool_use` {name, arguments}, which keeps the prompt small. MCP clients still get every tool listed.
 - `tools::GUIDE` is the shared usage guide: the MCP server instructions and part of the agent's system prompt, so MCP clients and the WhatsApp agent work from the same context.
-- Long-term knowledge lives in notes (`notes.rs`, one markdown file per topic in `notes/`, tools `note_list` / `note_read` / `note_write`). The memory file (`memory.rs`, max 2000 chars, always in the system prompt) is a short index linking notes as `[[slug]]`; links to missing notes are rejected.
+- Long-term knowledge lives in notes (`store/notes.rs`, one markdown note per topic, tools `note_list` / `note_read` / `note_write`). The memory (max 2000 chars, always in the prompt) is a short index linking notes as `[[slug]]`; links to missing notes are rejected.
+- Memory and notes have a scope: `user:<id>` (private to one person) or `group:<chat>` (shared by a group chat). The tools take `scope: "user" | "group"` and the model decides; the default is the chat's own scope, and `group` does not exist in private chats. A group chat's prompt carries the group's memory, plus the sender's private memory in the per-turn context (`sender_memory`), with the rule never to reveal private memory in the group. Compaction maintains the chat's own scope only.
 - Before old turns are compacted away, a maintenance round (`prompt::MAINTAIN`, memory and note tools only) saves durable facts into notes and refactors the memory into a clean index.
 - Unregistered senders get a fixed reply from code, never the LLM.
 - Each user has one phone per channel (`store/contacts.rs`); only phones confirmed with a 6-digit code identify a sender. Saving a phone sends nothing: the Verify button next to it saves that phone and sends the code through its channel (`chat::Outbox`). Telegram can only reach accounts that shared their phone with the bot (contact button, remembered in `telegram_shares`), so the user shares first, then verifies. Codes are typed on `/profile`.
 - Behaviour changes need an eval case in `src/agent/evals.rs` (expected tool calls, forbidden tools).
 
+## Encryption
+
+- `DB_KEY` (required, in `.env`) encrypts the whole database file with SQLCipher (AES-256, HMAC-SHA512 per page). Losing it loses the data; back it up apart from the database.
+- On top of that, sensitive fields are encrypted in `auth` with keys derived from `DB_KEY`: `seal` (AES-256-GCM, random nonce) for values read back (phones, Telegram ids, conversation texts and summaries, memory, notes) and `mac` (HMAC-SHA256) as a blind index for lookups (phone keys, chat ids, scopes) and for short codes. Passwords are argon2id; random tokens are SHA-256.
+- Read sealed columns with `store::unsealed`. Hand-written patches go through `target/debug/chatice sql < patch.sql` (DB_KEY and DB_PATH in the environment), which also offers `seal(x)` and `mac(x)` in SQL; `sqlite3` cannot open the file.
+
 ## Logging
 
+- Never log message texts, replies, phones or chat ids: log sizes, user ids and `auth::mac(chat)[..12]`.
 - Log every action with `tracing`: `info!` for success, `warn!` for recoverable failures, `error!` for failed turns. Use a constant message and put variable data in fields (`info!(tool = name, ms, "tool call")`).
 - `tools::call` already logs every operation for the API, MCP and agent; do not log again in adapters.
 - Tests assert on logs with `logging::capture::start()`.

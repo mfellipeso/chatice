@@ -5,12 +5,13 @@ pub struct Config {
     pub ollama_api_key: String,
     pub ollama_model: String,
     pub db_path: String,
+    /// SQLCipher key for the database file. Empty: the file is not encrypted.
+    pub db_key: String,
     pub wa_db_path: String,
     /// Phone number of the bot account (digits only) used for pair-code linking.
     pub wa_phone: Option<String>,
     /// Chat JIDs the bot answers in. Empty: answers nowhere and logs incoming chat ids.
     pub allowed_chats: Vec<String>,
-    pub memory_path: String,
     pub log_dir: String,
     pub env: String,
     pub bind: String,
@@ -36,6 +37,7 @@ impl Config {
             ollama_api_key: var("OLLAMA_API_KEY", ""),
             ollama_model: var("OLLAMA_MODEL", "deepseek-v4.1-flash"),
             db_path: var("DB_PATH", "chatice.db"),
+            db_key: var("DB_KEY", ""),
             wa_db_path: var("WA_DB_PATH", "whatsapp.db"),
             wa_phone: Some(var("WA_PHONE", "")).filter(|v| !v.is_empty()),
             allowed_chats: var("ALLOWED_CHATS", "")
@@ -44,7 +46,6 @@ impl Config {
                 .filter(|s| !s.is_empty())
                 .map(String::from)
                 .collect(),
-            memory_path: var("MEMORY_PATH", "memory.md"),
             log_dir: var("LOG_DIR", "logs"),
             env: var("APP_ENV", "dev"),
             bind: var("BIND", "127.0.0.1:3000"),
@@ -81,7 +82,6 @@ mod tests {
         assert_eq!(c.wa_db_path, "whatsapp.db");
         assert_eq!(c.wa_phone, None);
         assert!(c.allowed_chats.is_empty());
-        assert_eq!(c.memory_path, "memory.md");
         assert_eq!(c.log_dir, "logs");
         assert_eq!(c.env, "dev");
         assert_eq!(c.bind, "127.0.0.1:3000");

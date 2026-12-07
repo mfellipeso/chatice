@@ -19,7 +19,7 @@ struct Ctx {
 }
 
 fn ctx() -> Ctx {
-    let db = store::open(":memory:").unwrap();
+    let db = store::open(":memory:", "").unwrap();
     let link = Link::default();
     let (whatsapp_out, outbox) = tokio::sync::mpsc::unbounded_channel();
     let (telegram_out, telegram) = tokio::sync::mpsc::unbounded_channel();
@@ -1326,7 +1326,7 @@ async fn login_next_only_accepts_local_paths() {
 
 #[tokio::test]
 async fn plain_http_on_a_non_local_host_uses_a_non_secure_cookie_that_still_works() {
-    let db = store::open(":memory:").unwrap();
+    let db = store::open(":memory:", "").unwrap();
     let app = router(WebState {
         db: db.clone(),
         admin_hash: None,

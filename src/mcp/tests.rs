@@ -24,7 +24,7 @@ async fn rpc(app: &axum::Router, method: &str, params: Value) -> Value {
 }
 
 fn app() -> (axum::Router, crate::store::Db) {
-    let db = open(":memory:").unwrap();
+    let db = open(":memory:", "").unwrap();
     (
         axum::Router::new().nest_service("/mcp", service(db.clone(), "http://localhost:9070")),
         db,
@@ -92,7 +92,7 @@ async fn initialize_returns_the_usage_guide_as_server_instructions() {
 
 #[tokio::test]
 async fn accepts_the_public_url_host_and_rejects_unknown_hosts() {
-    let db = open(":memory:").unwrap();
+    let db = open(":memory:", "").unwrap();
     let app = axum::Router::new().nest_service("/mcp", service(db, "http://workbox.example:9070"));
     let status = |host: &'static str| {
         let app = app.clone();

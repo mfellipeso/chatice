@@ -22,9 +22,9 @@ use std::time::Duration;
 use tracing::{error, info};
 
 /// goose-style migration commands: `chatice migrate status|up|down|create <name>`.
-fn migrate(db_path: &str, args: &[String]) -> Result<(), String> {
+fn migrate(db_path: &str, key: &str, args: &[String]) -> Result<(), String> {
     use store::migrations;
-    let open = || rusqlite::Connection::open(db_path).map_err(|e| e.to_string());
+    let open = || store::connect(db_path, key);
     match args.first().map(String::as_str) {
         Some("status") | None => {
             let (applied, latest) = migrations::status(&open()?)?;
@@ -46,11 +46,25 @@ fn migrate(db_path: &str, args: &[String]) -> Result<(), String> {
 async fn main() -> Result<(), String> {
     let cfg = Config::from(|k| std::env::var(k).ok());
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if cfg.db_key.is_empty() {
+        return Err("DB_KEY is not set: it encrypts the database and its sensitive fields".into());
+    }
+    auth::set_key(&cfg.db_key);
     if args.first().map(String::as_str) == Some("migrate") {
-        return migrate(&cfg.db_path, &args[1..]);
+        return migrate(&cfg.db_path, &cfg.db_key, &args[1..]);
+    }
+    // `chatice sql [--plain] < patch.sql`: runs SQL on the database, with seal(x) and mac(x).
+    // --plain opens a file that is not encrypted yet (to migrate it).
+    if args.first().map(String::as_str) == Some("sql") {
+        let sql = std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string())?;
+        let plain = args.get(1).map(String::as_str) == Some("--plain");
+        let c = store::connect(&cfg.db_path, if plain { "" } else { &cfg.db_key })?;
+        store::sql_functions(&c).map_err(|e| e.to_string())?;
+        return c.execute_batch(&sql).map_err(|e| e.to_string());
     }
     let _logs = logging::init(&cfg.log_dir, &cfg.env);
-    let db = store::open(&cfg.db_path).map_err(|e| format!("cannot open database: {e}"))?;
+    let db =
+        store::open(&cfg.db_path, &cfg.db_key).map_err(|e| format!("cannot open database: {e}"))?;
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
         .build()
@@ -61,16 +75,20 @@ async fn main() -> Result<(), String> {
         model: cfg.ollama_model.clone(),
         http,
     };
-    let agent = Arc::new(Agent::new(db.clone(), llm, cfg.memory_path.clone().into()));
+    let agent = Arc::new(Agent::new(db.clone(), llm));
 
     // `chatice chat`: talk to the agent from the terminal, without WhatsApp.
     if args.first().map(String::as_str) == Some("chat") {
+        let me = store::users::User {
+            id: 0,
+            username: "me".into(),
+            display_name: "Me".into(),
+            locale: cfg.default_locale.clone(),
+            pronouns: None,
+        };
         for line in std::io::stdin().lock().lines() {
             let line = line.map_err(|e| e.to_string())?;
-            match agent
-                .handle("cli", "Me", None, &cfg.default_locale, &line)
-                .await
-            {
+            match agent.handle("cli", false, &me, &line).await {
                 Ok(turn) => println!("> {}", turn.reply),
                 Err(e) => println!("! {e}"),
             }
