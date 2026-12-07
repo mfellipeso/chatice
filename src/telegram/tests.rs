@@ -39,7 +39,7 @@ fn chat_style_becomes_escaped_html() {
 }
 
 #[tokio::test]
-async fn senders_share_their_phone_then_confirm_the_code_on_the_web() {
+async fn senders_share_their_phone_then_verify_it_on_the_web() {
     let (a, ana) = household().await;
     let ask = answer(&a, &dm("hi"), &[], "en").await.unwrap();
     assert_eq!(ask["chat_id"], 7);
@@ -59,30 +59,30 @@ async fn senders_share_their_phone_then_confirm_the_code_on_the_web() {
         json!({"chat": {"id": 7, "type": "private"}, "from": {"id": 7},
         "contact": {"phone_number": "+551187654321", "user_id": 7}}),
     );
-    let sent = answer(&a, &own, &[], "en").await.unwrap();
-    assert_eq!(sent["reply_markup"]["remove_keyboard"], true);
-    let code: String = sent["text"]
-        .as_str()
-        .unwrap()
-        .chars()
-        .filter(char::is_ascii_digit)
-        .collect();
-    assert_eq!(code.len(), 6, "{sent}");
+    let shared = answer(&a, &own, &[], "en").await.unwrap();
+    assert_eq!(shared["reply_markup"]["remove_keyboard"], true);
+    assert_eq!(
+        shared["text"],
+        i18n::t("en", "telegram.shared"),
+        "the code comes from the profile"
+    );
     let still_unknown = answer(&a, &dm("coffee 5"), &[], "en").await.unwrap();
     assert!(
         still_unknown.get("reply_markup").is_some(),
         "unconfirmed phones do not count"
     );
-    assert!(
-        store::with(&a.db, |c| contacts::confirm(
-            c,
-            ana,
-            contacts::TELEGRAM,
-            &code
-        ))
-        .unwrap()
-        .unwrap()
-    );
+    // What the profile's Verify button does.
+    store::with(&a.db, |c| {
+        assert_eq!(
+            contacts::telegram_chat(c, ana).unwrap().as_deref(),
+            Some("7")
+        );
+        let code = contacts::issue_code(c, ana, contacts::TELEGRAM)
+            .unwrap()
+            .unwrap();
+        assert!(contacts::confirm(c, ana, contacts::TELEGRAM, &code).unwrap());
+    })
+    .unwrap();
     let again = answer(&a, &own, &[], "en").await.unwrap();
     assert!(again["text"].as_str().unwrap().contains("Ana"), "{again}");
 

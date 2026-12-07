@@ -46,7 +46,7 @@
   "profile.new_password": "Nova senha (8+ caracteres)",
   "profile.change_password": "Trocar senha",
   "profile.password_saved": "Senha alterada.",
-  "telegram.share_phone": "Para falar comigo, toque no botão abaixo e compartilhe seu telefone. Ele precisa ser o mesmo cadastrado na casa.",
+  "telegram.share_phone": "Para falar comigo, toque no botão abaixo para compartilhar seu telefone e depois clique em Verificar no seu perfil.",
   "telegram.share_button": "Compartilhar meu telefone",
   "telegram.linked": "Pronto, {name}! Seu Telegram está vinculado. Já pode falar comigo.",
   "telegram.unregistered_group": "Ainda não te conheço. Me mande uma mensagem no privado para vincular sua conta.",
@@ -285,11 +285,9 @@
   "profile.verified": "confirmado",
   "profile.unconfirmed": "não confirmado",
   "profile.code_whatsapp": "Código que enviamos no seu WhatsApp",
-  "profile.code_telegram": "Código do bot do Telegram (abra o bot e toque em “Compartilhar meu telefone”)",
+  "profile.code_telegram": "Código que o bot do Telegram te enviou",
   "profile.confirm": "Confirmar",
-  "profile.resend": "Enviar outro código",
   "profile.confirmed": "Telefone confirmado.",
-  "profile.code_resent": "Novo código enviado.",
   "profile.bad_code": "Código errado ou vencido.",
   "code.message": "Código do chatice para @{user}: {code}. Digite no perfil dessa conta para confirmar este número. Não foi você? Ignore esta mensagem.",
   "profile.code_wait": "Espere um minuto para pedir outro código.",
@@ -297,5 +295,10 @@
   "admin.bot_photo_hint": "Baixe uma e envie ao @BotFather com /setuserpic.",
   "admin.bot_light": "Clara",
   "admin.bot_dark": "Escura",
-  "admin.bot_green": "Verde (ícone do app)"
+  "admin.bot_green": "Verde (ícone do app)",
+  "profile.verify": "Verificar",
+  "profile.code_sent": "Código enviado. Digite abaixo.",
+  "profile.channel_off": "Este canal está desligado no servidor.",
+  "profile.telegram_share": "Abra o bot no Telegram, toque em “Compartilhar meu telefone” e clique em Verificar de novo.",
+  "telegram.shared": "Recebi seu número. Agora clique em Verificar ao lado do Telegram no seu perfil para receber o código."
 }

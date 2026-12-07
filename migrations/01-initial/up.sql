@@ -116,6 +116,11 @@ CREATE TABLE contacts (
 -- Anyone may claim a phone, but only one user per channel can confirm it (and a Telegram account).
 CREATE UNIQUE INDEX contacts_phone ON contacts (channel, phone_key) WHERE verified = 1;
 CREATE UNIQUE INDEX contacts_chat ON contacts (channel, chat_id) WHERE verified = 1;
+-- Phones Telegram accounts shared with the bot (contact button), kept until a user verifies one.
+CREATE TABLE telegram_shares (
+    phone_key TEXT PRIMARY KEY,
+    chat_id TEXT NOT NULL UNIQUE
+);
 CREATE TABLE sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,

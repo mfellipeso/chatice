@@ -63,6 +63,16 @@ pub fn issue_code(c: &Connection, user: &User, channel: &str) -> rusqlite::Resul
     Ok(Some(text))
 }
 
+/// A text a channel's bot sends outside a conversation (confirmation codes): `to` is a phone on
+/// WhatsApp, a chat id on Telegram.
+pub struct Outgoing {
+    pub to: String,
+    pub text: String,
+}
+
+pub type Outbox = tokio::sync::mpsc::UnboundedSender<Outgoing>;
+pub type Inbox = tokio::sync::mpsc::UnboundedReceiver<Outgoing>;
+
 /// What a channel sends back.
 #[derive(Debug, PartialEq)]
 pub enum Reply {

@@ -8,9 +8,9 @@ use super::views::{
     LoginPage, Overview, Pot, PotsPage, ProfilePage, Report, ShoppingList, ShoppingListPage,
     ShoppingListsPage, Tr, TransactionsPage, Txn, Wish, WishesPage, render,
 };
+use crate::chat::Outgoing;
 use crate::store::sessions::{self, Subject};
 use crate::store::{self, contacts, conversation, users};
-use crate::whatsapp::Outgoing;
 use crate::{auth, i18n, tools};
 use axum::Form;
 use axum::extract::{Path, Query, State};
@@ -630,41 +630,33 @@ fn profile_page(
     }
 }
 
-/// Saves both chat phones; a new WhatsApp phone gets a confirmation code, returned to be sent
-/// once the change is committed. Telegram codes come from the bot when the phone is shared.
+/// Saves both chat phones; a changed phone must be verified again (see `verify_contact`).
 pub(super) fn save_contacts(
     c: &Connection,
     user: &users::User,
     whatsapp: &str,
     telegram: &str,
-) -> Result<Option<Outgoing>, String> {
+) -> Result<(), String> {
     contacts::set(c, user.id, contacts::TELEGRAM, telegram)?;
-    if contacts::set(c, user.id, contacts::WHATSAPP, whatsapp)? {
-        return whatsapp_code(c, user);
-    }
-    Ok(None)
+    contacts::set(c, user.id, contacts::WHATSAPP, whatsapp)?;
+    Ok(())
 }
 
-/// Queues a code for the WhatsApp bot; delivery is logged there.
-pub(super) fn queue(state: &WebState, code: Option<Outgoing>) {
-    if let Some(m) = code {
-        let _ = state.whatsapp_out.send(m);
-    }
-}
-
-/// A fresh code for the user's unconfirmed WhatsApp phone; None while one went out a minute ago.
-fn whatsapp_code(c: &Connection, user: &users::User) -> Result<Option<Outgoing>, String> {
-    let Some(contact) = contacts::of(c, user.id)
-        .map_err(|e| e.to_string())?
-        .whatsapp
-    else {
-        return Ok(None);
+/// Issues the code for the user's `channel` phone, addressed for that channel's bot: the phone
+/// on WhatsApp, the account that shared the phone on Telegram. None during the cooldown.
+fn code_for(c: &Connection, user: &users::User, channel: &str) -> Result<Option<Outgoing>, String> {
+    let saved = contacts::of(c, user.id).map_err(|e| e.to_string())?;
+    let Some(contact) = saved.get(channel).cloned() else {
+        return Err("invalid phone: blank".into());
     };
-    let text = crate::chat::issue_code(c, user, contacts::WHATSAPP).map_err(|e| e.to_string())?;
-    Ok(text.map(|text| Outgoing {
-        phone: contact.phone,
-        text,
-    }))
+    let to = match channel {
+        contacts::WHATSAPP => contact.phone,
+        _ => contacts::telegram_chat(c, user.id)
+            .map_err(|e| e.to_string())?
+            .ok_or("telegram phone not shared")?,
+    };
+    let text = crate::chat::issue_code(c, user, channel).map_err(|e| e.to_string())?;
+    Ok(text.map(|text| Outgoing { to, text }))
 }
 
 #[derive(Deserialize)]
@@ -682,8 +674,10 @@ pub async fn profile(
         "profile" => Some("profile.saved"),
         "password" => Some("profile.password_saved"),
         "confirmed" => Some("profile.confirmed"),
-        "code_sent" => Some("profile.code_resent"),
+        "code_sent" => Some("profile.code_sent"),
         "code_wait" => Some("profile.code_wait"),
+        "channel_off" => Some("profile.channel_off"),
+        "telegram_share" => Some("profile.telegram_share"),
         _ => None,
     };
     let (_, user) = session::user(&state, &headers)?;
@@ -715,13 +709,12 @@ pub async fn save_profile(
         Ok::<_, ()>(store::atomic(c, |c| {
             let u = users::update_profile(c, user.id, &f.display_name, &f.locale)?;
             users::set_pronouns(c, u.id, &f.pronouns)?;
-            let code = save_contacts(c, &u, &f.whatsapp, &f.telegram)?;
-            Ok((u, code))
+            save_contacts(c, &u, &f.whatsapp, &f.telegram)?;
+            Ok(u)
         }))
     })?;
     Ok(match saved {
-        Ok((u, code)) => {
-            queue(&state, code);
+        Ok(u) => {
             info!(user = %u.username, "profile updated");
             see_other("/profile?saved=profile", None)
         }
@@ -758,15 +751,51 @@ pub async fn confirm_contact(
     Ok(render(StatusCode::BAD_REQUEST, page))
 }
 
-pub async fn resend_code(State(state): State<WebState>, headers: HeaderMap) -> Page {
+#[derive(Deserialize)]
+pub struct VerifyForm {
+    channel: String,
+    #[serde(default)]
+    whatsapp: String,
+    #[serde(default)]
+    telegram: String,
+}
+
+/// The Verify button next to a phone: saves that phone and sends it a confirmation code.
+pub async fn verify_contact(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Form(f): Form<VerifyForm>,
+) -> Page {
     let (_, user) = session::user(&state, &headers)?;
-    let code = state.with_db(|c| whatsapp_code(c, &user))?;
-    let notice = if code.is_some() {
-        "code_sent"
-    } else {
-        "code_wait"
+    let (phone, outbox) = match f.channel.as_str() {
+        contacts::WHATSAPP => (&f.whatsapp, &state.whatsapp_out),
+        contacts::TELEGRAM => (&f.telegram, &state.telegram_out),
+        _ => return Err(StatusCode::BAD_REQUEST.into_response()),
     };
-    queue(&state, code);
+    // The phone is kept even when no code can go out yet (Telegram not shared).
+    let saved = state.with_db(|c| Ok::<_, ()>(contacts::set(c, user.id, &f.channel, phone)))?;
+    let code = match saved {
+        Ok(_) => {
+            state.with_db(|c| Ok::<_, ()>(store::atomic(c, |c| code_for(c, &user, &f.channel))))?
+        }
+        Err(e) => Err(e),
+    };
+    let notice = match code {
+        Ok(Some(m)) => match outbox.send(m) {
+            Ok(()) => "code_sent",
+            Err(_) => "channel_off",
+        },
+        Ok(None) => "code_wait",
+        Err(e) if e.contains("not shared") => "telegram_share",
+        Err(e) => {
+            warn!(user = %user.username, error = %e, "phone verification failed");
+            let key = user_error_key(&e, "profile.error");
+            return Ok(render(
+                StatusCode::BAD_REQUEST,
+                profile_page(&state, user, None, Some(key)),
+            ));
+        }
+    };
     Ok(see_other(&format!("/profile?saved={notice}"), None))
 }
 

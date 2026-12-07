@@ -13,26 +13,15 @@ use tracing::{error, info, warn};
 use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
 
-/// A text the bot sends outside a conversation (confirmation codes).
-pub struct Outgoing {
-    pub phone: String,
-    pub text: String,
-}
-
-pub type Outbox = tokio::sync::mpsc::UnboundedSender<Outgoing>;
-
 /// The live client, while connected.
 pub type Connected = Arc<std::sync::RwLock<Option<Arc<Client>>>>;
 
 /// Sends queued texts; one queued while disconnected is dropped (the user can ask for a new code).
-pub async fn deliver(
-    mut outbox: tokio::sync::mpsc::UnboundedReceiver<Outgoing>,
-    connected: Connected,
-) {
+pub async fn deliver(mut outbox: chat::Inbox, connected: Connected) {
     while let Some(m) = outbox.recv().await {
         let client = connected.read().ok().and_then(|c| c.clone());
         let sent = match client {
-            Some(c) => send_to(&c, &m.phone, m.text).await,
+            Some(c) => send_to(&c, &m.to, m.text).await,
             None => Err("not connected".into()),
         };
         match sent {

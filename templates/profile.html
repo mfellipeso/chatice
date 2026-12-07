@@ -12,23 +12,20 @@
       {% if let Some(n) = notice %}{% if !n.starts_with("profile.password") %}<p class="ok" role="status">✓ {{ tr.t(n) }}</p>{% endif %}{% endif %}
       {% if let Some(e) = error %}{% if !e.starts_with("profile.password") %}<p class="error" role="alert">✗ {{ tr.t(e) }}</p>{% endif %}{% endif %}
       <form method="post" action="/profile" class="stack">
+        <button type="submit" class="default-submit" tabindex="-1" aria-hidden="true"></button>
         <label for="display_name">{{ tr.t("profile.display_name") }}</label>
         <input id="display_name" name="display_name" type="text" autocomplete="nickname" value="{{ user.display_name }}" required>
-        <label for="whatsapp">{{ tr.t("profile.whatsapp") }} {% call ui::contact_state(tr, contacts.whatsapp) %}{% endcall %}</label>
-        <input id="whatsapp" name="whatsapp" type="tel" autocomplete="tel" inputmode="tel" value="{% if let Some(k) = contacts.whatsapp %}{{ k.phone }}{% endif %}">
-        <label for="telegram">{{ tr.t("profile.telegram") }} {% call ui::contact_state(tr, contacts.telegram) %}{% endcall %}</label>
-        <input id="telegram" name="telegram" type="tel" inputmode="tel" value="{% if let Some(k) = contacts.telegram %}{{ k.phone }}{% endif %}">
+        {% call ui::phone(tr, "whatsapp", tr.t("profile.whatsapp"), contacts.whatsapp, contacts.verified("whatsapp"), "tel") %}{% endcall %}
+        {% call ui::phone(tr, "telegram", tr.t("profile.telegram"), contacts.telegram, contacts.verified("telegram"), "off") %}{% endcall %}
         {% call ui::locale_select(tr, tr.t("profile.locale"), user.locale.as_str()) %}{% endcall %}
         {% call ui::pronoun_select(tr, user.pronouns.as_deref().unwrap_or_default()) %}{% endcall %}
         <button type="submit" class="primary">❯ {{ tr.t("profile.save") }}</button>
       </form>
-      {% if let Some(k) = contacts.whatsapp %}{% if !k.verified %}
-      {% call ui::code_form(tr, "whatsapp", tr.t("profile.code_whatsapp")) %}{% endcall %}
-      <form method="post" action="/profile/resend"><button type="submit">{{ tr.t("profile.resend") }}</button></form>
+      {% for (channel, hint) in [("whatsapp", "profile.code_whatsapp"), ("telegram", "profile.code_telegram")] %}
+      {% if let Some(k) = contacts.get(channel) %}{% if k.pending %}
+      {% call ui::code_form(tr, channel, tr.t(hint)) %}{% endcall %}
       {% endif %}{% endif %}
-      {% if let Some(k) = contacts.telegram %}{% if !k.verified %}
-      {% call ui::code_form(tr, "telegram", tr.t("profile.code_telegram")) %}{% endcall %}
-      {% endif %}{% endif %}
+      {% endfor %}
     </section>
     <section class="pane">
       <h2 class="pane-title">{{ tr.t("profile.password_title") }}</h2>

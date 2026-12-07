@@ -27,6 +27,14 @@
 {# Confirmation state shown next to a phone label. #}
 {% macro contact_state(tr, k) %}{% if let Some(k) = k %}{% if k.verified %}<span class="dim">✓ {{ tr.t("profile.verified") }}</span>{% else %}<span class="dim">{{ tr.t("profile.unconfirmed") }}</span>{% endif %}{% endif %}{% endmacro %}
 
+{# A phone input for channel, with its state and, until confirmed, a Verify button that saves the
+   typed phone and sends it a code (formaction, so it carries what was typed). #}
+{% macro phone(tr, channel, label, k, verified, autocomplete) %}<label for="{{ channel }}">{{ label }}{% if k.is_some() %} · {% call contact_state(tr, k) %}{% endcall %}{% endif %}</label>
+<div class="field-row">
+<input id="{{ channel }}" name="{{ channel }}" type="tel" inputmode="tel" autocomplete="{{ autocomplete }}" value="{% if let Some(k) = k %}{{ k.phone }}{% endif %}">
+{% if !verified %}<button type="submit" formaction="/profile/verify" formnovalidate name="channel" value="{{ channel }}">{{ tr.t("profile.verify") }}</button>{% endif %}
+</div>{% endmacro %}
+
 {# Form for the 6-digit code that confirms the phone on channel. #}
 {% macro code_form(tr, channel, hint) %}<form method="post" action="/profile/confirm" class="stack">
 <input type="hidden" name="channel" value="{{ channel }}">

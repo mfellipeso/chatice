@@ -11,6 +11,7 @@ DROP INDEX conversation_chat;
 DROP TABLE conversation_summary;
 DROP TABLE conversation;
 DROP TABLE sessions;
+DROP TABLE telegram_shares;
 DROP INDEX contacts_chat;
 DROP INDEX contacts_phone;
 DROP TABLE contacts;

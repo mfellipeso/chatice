@@ -14,18 +14,21 @@ struct Ctx {
     db: Db,
     link: Link,
     /// What the WhatsApp bot was asked to send.
-    outbox: tokio::sync::mpsc::UnboundedReceiver<crate::whatsapp::Outgoing>,
+    outbox: crate::chat::Inbox,
+    telegram: crate::chat::Inbox,
 }
 
 fn ctx() -> Ctx {
     let db = store::open(":memory:").unwrap();
     let link = Link::default();
     let (whatsapp_out, outbox) = tokio::sync::mpsc::unbounded_channel();
+    let (telegram_out, telegram) = tokio::sync::mpsc::unbounded_channel();
     let state = WebState {
         db: db.clone(),
         admin_hash: Some(Arc::new(auth::hash_password("admin-secret"))),
         link: link.clone(),
         whatsapp_out,
+        telegram_out,
         default_locale: "pt-BR".into(),
         public_url: "http://localhost:9070".into(),
     };
@@ -34,6 +37,7 @@ fn ctx() -> Ctx {
         db,
         link,
         outbox,
+        telegram,
     }
 }
 
@@ -471,13 +475,48 @@ async fn profile_updates_name_phones_and_language() {
     assert!(page.contains("lang=\"en\""));
     assert!(page.contains(r#"value="5511912345678""#) && page.contains(r#"value="5511955554444""#));
 
-    // The new WhatsApp phone got a code; Telegram's comes from the bot.
+    assert!(c.outbox.try_recv().is_err(), "saving sends no code");
+    assert_eq!(
+        page.matches(r#"formaction="/profile/verify""#).count(),
+        2,
+        "a Verify button per phone"
+    );
+
+    // Verify saves the typed phone and sends the code there.
+    let verify = |channel: &str, phone: &str| {
+        format!("display_name=Aninha&whatsapp={phone}&telegram={phone}&locale=en&channel={channel}")
+    };
+    let res = post(
+        &c.app,
+        "/profile/verify",
+        Some(&cookie),
+        &verify("whatsapp", "5511912340000"),
+    )
+    .await;
+    assert_eq!(res.location(), "/profile?saved=code_sent");
     let sent = c.outbox.try_recv().expect("a code for WhatsApp");
-    assert_eq!(sent.phone, "5511912345678");
-    assert!(c.outbox.try_recv().is_err(), "one message only");
+    assert_eq!(sent.to, "5511912340000");
     let code: String = sent.text.chars().filter(char::is_ascii_digit).collect();
     assert_eq!(code.len(), 6, "{}", sent.text);
-    assert!(page.contains(r#"name="code""#), "asks for the code");
+    assert!(
+        get(&c.app, "/profile", Some(&cookie))
+            .await
+            .body
+            .contains(r#"name="code""#),
+        "asks for the code"
+    );
+    let res = post(
+        &c.app,
+        "/profile/verify",
+        Some(&cookie),
+        &verify("whatsapp", "5511912340000"),
+    )
+    .await;
+    assert_eq!(
+        res.location(),
+        "/profile?saved=code_wait",
+        "one code a minute"
+    );
 
     let wrong = if code == "000000" { "111111" } else { "000000" };
     let res = post(
@@ -500,20 +539,43 @@ async fn profile_updates_name_phones_and_language() {
     {
         let db = c.db.lock().unwrap();
         assert_eq!(
-            contacts::user(&db, contacts::WHATSAPP, "5511912345678").unwrap(),
+            contacts::user(&db, contacts::WHATSAPP, "5511912340000").unwrap(),
             Some(saved.clone())
         );
-        let k = contacts::of(&db, u.id).unwrap();
-        assert!(k.whatsapp.unwrap().verified && !k.telegram.unwrap().verified);
     }
-
-    let res = post(&c.app, "/profile/resend", Some(&cookie), "").await;
+    let page = get(&c.app, "/profile", Some(&cookie)).await.body;
     assert_eq!(
-        res.location(),
-        "/profile?saved=code_wait",
-        "confirmed phones get no more codes"
+        page.matches(r#"formaction="/profile/verify""#).count(),
+        1,
+        "confirmed phones need no button"
     );
-    assert!(c.outbox.try_recv().is_err());
+
+    // Telegram needs the phone shared with the bot first, then the code goes to that chat.
+    let res = post(
+        &c.app,
+        "/profile/verify",
+        Some(&cookie),
+        &verify("telegram", "5511955554444"),
+    )
+    .await;
+    assert_eq!(res.location(), "/profile?saved=telegram_share");
+    assert!(
+        get(&c.app, "/profile", Some(&cookie))
+            .await
+            .body
+            .contains(r#"value="5511955554444""#),
+        "the typed phone is kept"
+    );
+    contacts::share_telegram(&c.db.lock().unwrap(), "+5511955554444", "777").unwrap();
+    let res = post(
+        &c.app,
+        "/profile/verify",
+        Some(&cookie),
+        &verify("telegram", "5511955554444"),
+    )
+    .await;
+    assert_eq!(res.location(), "/profile?saved=code_sent");
+    assert_eq!(c.telegram.try_recv().unwrap().to, "777");
 
     for (bad, says) in [
         (
@@ -657,10 +719,9 @@ async fn admin_logs_in_with_the_env_password_and_creates_users() {
         .unwrap()
         .0;
     assert_eq!(bob.pronouns.as_deref(), Some("he"));
-    assert_eq!(
-        c.outbox.try_recv().unwrap().phone,
-        "5511911112222",
-        "the new user gets a code"
+    assert!(
+        c.outbox.try_recv().is_err(),
+        "codes go out from the user's Verify button"
     );
 
     // A bad phone creates nothing, so the same username works once fixed.
@@ -959,6 +1020,7 @@ fn protected(c: &Ctx) -> Router {
         admin_hash: None,
         link: c.link.clone(),
         whatsapp_out: tokio::sync::mpsc::unbounded_channel().0,
+        telegram_out: tokio::sync::mpsc::unbounded_channel().0,
         default_locale: "pt-BR".into(),
         public_url: "http://localhost:9070".into(),
     };
@@ -1263,6 +1325,7 @@ async fn plain_http_on_a_non_local_host_uses_a_non_secure_cookie_that_still_work
         admin_hash: None,
         link: Link::default(),
         whatsapp_out: tokio::sync::mpsc::unbounded_channel().0,
+        telegram_out: tokio::sync::mpsc::unbounded_channel().0,
         default_locale: "pt-BR".into(),
         public_url: "http://workbox.example:9070".into(),
     });

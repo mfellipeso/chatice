@@ -155,6 +155,10 @@ a { color: var(--accent); text-underline-offset: 3px; }
   border-bottom: 1.5px solid transparent;
 }
 .lang a:hover { color: var(--ink); }
+.field-row { display: flex; gap: .5rem; }
+.field-row input { flex: 1; min-width: 0; }
+.stack .field-row > * { margin: 0; }
+.default-submit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); border: 0; padding: 0; }
 .bot-photos { display: flex; flex-wrap: wrap; gap: 1rem; }
 .bot-photos a { display: grid; justify-items: center; gap: .4rem; color: var(--ink); text-decoration: none; }
 .bot-photos img { border-radius: 50%; outline: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); }

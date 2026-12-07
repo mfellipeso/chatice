@@ -86,31 +86,19 @@ pub async fn answer(
     let chat_id = m.chat.id;
     let telegram_id = from.id.to_string();
     if let Some(contact) = &m.contact {
-        // Only the sender's own card, and only in private: codes must not reach a group.
+        // Only the sender's own card, and only in private chats.
         if contact.user_id != Some(from.id) || m.chat.kind != "private" {
             return None;
         }
-        let found = db(agent, |c| {
-            contacts::attach_telegram(c, &contact.phone_number, &telegram_id).map(Some)
-        })
-        .unwrap_or_default();
-        let mut lines = Vec::new();
-        for (u, linked) in &found {
-            if *linked {
-                lines
-                    .push(i18n::t(&u.locale, "telegram.linked").replace("{name}", &u.display_name));
-            } else if let Some(text) = db(agent, |c| chat::issue_code(c, u, contacts::TELEGRAM)) {
-                lines.push(text);
-            }
-        }
-        if found.is_empty() {
-            lines.push(i18n::t(default_locale, "chat.unregistered"));
-        }
-        if lines.is_empty() {
-            lines.push(i18n::t(default_locale, "profile.code_wait"));
-        }
+        let linked = db(agent, |c| {
+            contacts::share_telegram(c, &contact.phone_number, &telegram_id)
+        });
+        let text = match linked {
+            Some(u) => i18n::t(&u.locale, "telegram.linked").replace("{name}", &u.display_name),
+            None => i18n::t(default_locale, "telegram.shared"),
+        };
         return Some(
-            json!({"chat_id": chat_id, "text": lines.join("\n\n"), "reply_markup": {"remove_keyboard": true}}),
+            json!({"chat_id": chat_id, "text": text, "reply_markup": {"remove_keyboard": true}}),
         );
     }
     let chat = chat_id.to_string();
@@ -171,12 +159,33 @@ impl Bot {
 
 /// Long-polls updates forever; a failed poll is retried after a pause. Each message runs in its
 /// own task, so the next poll confirms it to Telegram right away (no replay after a restart).
-pub async fn run(token: String, agent: Arc<Agent>, allowed: Vec<String>, default_locale: String) {
+pub async fn run(
+    token: String,
+    agent: Arc<Agent>,
+    allowed: Vec<String>,
+    default_locale: String,
+    mut outbox: chat::Inbox,
+) {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(POLL_SECONDS + 10))
         .build()
         .expect("reqwest client");
     let bot = Arc::new(Bot { http, token });
+    // Codes the web asks to send.
+    tokio::spawn({
+        let bot = bot.clone();
+        async move {
+            while let Some(m) = outbox.recv().await {
+                match bot
+                    .call("sendMessage", &json!({"chat_id": m.to, "text": m.text}))
+                    .await
+                {
+                    Ok(_) => info!("telegram text sent"),
+                    Err(e) => warn!(error = %e, "telegram text not sent"),
+                }
+            }
+        }
+    });
     let (allowed, default_locale) = (Arc::new(allowed), Arc::new(default_locale));
     let mut offset = 0;
     info!("telegram polling");

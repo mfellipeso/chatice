@@ -78,14 +78,12 @@ async fn main() -> Result<(), String> {
         return Ok(());
     }
 
+    // Without a token the Telegram inbox is dropped, so the web reports that channel as off.
+    let (telegram_out, telegram_inbox) = tokio::sync::mpsc::unbounded_channel();
     if let Some(token) = cfg.telegram_token.clone() {
         let (agent, allowed) = (agent.clone(), cfg.allowed_chats.clone());
-        tokio::spawn(telegram::run(
-            token,
-            agent,
-            allowed,
-            cfg.default_locale.clone(),
-        ));
+        let locale = cfg.default_locale.clone();
+        tokio::spawn(telegram::run(token, agent, allowed, locale, telegram_inbox));
     }
     let link = whatsapp::link::Link::default();
     let connected = whatsapp::Connected::default();
@@ -99,6 +97,7 @@ async fn main() -> Result<(), String> {
             .map(|p| Arc::new(auth::hash_password(p))),
         link: link.clone(),
         whatsapp_out,
+        telegram_out,
         default_locale: cfg.default_locale.clone(),
         public_url: cfg.public_url.clone(),
     };

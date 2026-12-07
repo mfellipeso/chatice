@@ -29,8 +29,9 @@ pub struct WebState {
     /// argon2 hash of ADMIN_PASSWORD; None disables /admin.
     pub admin_hash: Option<Arc<String>>,
     pub link: Link,
-    /// Texts for the WhatsApp bot to send (confirmation codes).
-    pub whatsapp_out: crate::whatsapp::Outbox,
+    /// Confirmation codes for each channel's bot to send.
+    pub whatsapp_out: crate::chat::Outbox,
+    pub telegram_out: crate::chat::Outbox,
     pub default_locale: String,
     /// Public base URL: OAuth issuer and resource identifier.
     pub public_url: String,
@@ -67,7 +68,7 @@ pub fn router(state: WebState) -> Router {
         .route("/profile", get(pages::profile).post(pages::save_profile))
         .route("/profile/password", post(pages::change_password))
         .route("/profile/confirm", post(pages::confirm_contact))
-        .route("/profile/resend", post(pages::resend_code))
+        .route("/profile/verify", post(pages::verify_contact))
         .route("/admin", get(admin::page))
         .route("/admin/login", post(admin::login))
         .route("/admin/logout", post(admin::logout))

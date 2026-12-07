@@ -31,6 +31,8 @@ const MAX_ATTEMPTS: i64 = 5;
 pub struct Contact {
     pub phone: String,
     pub verified: bool,
+    /// A code went out and can still be typed.
+    pub pending: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -39,13 +41,28 @@ pub struct Contacts {
     pub telegram: Option<Contact>,
 }
 
+impl Contacts {
+    pub fn verified(&self, channel: &str) -> bool {
+        self.get(channel).is_some_and(|k| k.verified)
+    }
+
+    pub fn get(&self, channel: &str) -> Option<&Contact> {
+        match channel {
+            WHATSAPP => self.whatsapp.as_ref(),
+            _ => self.telegram.as_ref(),
+        }
+    }
+}
+
 pub fn of(c: &Connection, user_id: i64) -> rusqlite::Result<Contacts> {
-    let mut stmt = c.prepare("SELECT channel, phone, verified FROM contacts WHERE user_id = ?1")?;
+    let mut stmt = c.prepare("SELECT channel, phone, verified, code_hash IS NOT NULL AND code_expires_at > datetime('now')
+         FROM contacts WHERE user_id = ?1")?;
     let mut all = Contacts::default();
     for row in stmt.query_map([user_id], |r| {
         let contact = Contact {
             phone: r.get(1)?,
             verified: r.get(2)?,
+            pending: r.get(3)?,
         };
         Ok((r.get::<_, String>(0)?, contact))
     })? {
@@ -113,40 +130,48 @@ pub fn issue_code(c: &Connection, user_id: i64, channel: &str) -> rusqlite::Resu
 }
 
 /// Verifies the contact when `code` matches the pending one. False when it does not, or when
-/// someone else confirmed the phone first.
+/// someone else confirmed the phone first. A Telegram account moves to the confirmed contact.
 pub fn confirm(c: &Connection, user_id: i64, channel: &str, code: &str) -> rusqlite::Result<bool> {
     let pending = "user_id = ?1 AND channel = ?2 AND code_hash IS NOT NULL
         AND code_expires_at > datetime('now') AND code_attempts < ?3";
     let hash = crate::auth::sha256_hex(code.trim());
-    let verified = c.execute(
-        &format!(
-            "UPDATE contacts SET verified = 1, code_hash = NULL WHERE {pending} AND code_hash = ?4"
-        ),
+    let matches: bool = c.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM contacts WHERE {pending} AND code_hash = ?4)"),
         (user_id, channel, MAX_ATTEMPTS, &hash),
-    );
-    let ok = match verified {
-        Ok(n) => n == 1,
-        Err(rusqlite::Error::SqliteFailure(e, _))
-            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
-        {
-            false
-        }
-        Err(e) => return Err(e),
-    };
-    if ok {
-        // Other claims of this phone can never be confirmed now.
-        c.execute(
-            "DELETE FROM contacts WHERE channel = ?2 AND user_id != ?1 AND verified = 0
-             AND phone_key = (SELECT phone_key FROM contacts WHERE user_id = ?1 AND channel = ?2)",
-            (user_id, channel),
-        )?;
-    } else {
+        |r| r.get(0),
+    )?;
+    if !matches {
         c.execute(
             &format!("UPDATE contacts SET code_attempts = code_attempts + 1 WHERE {pending}"),
             (user_id, channel, MAX_ATTEMPTS),
         )?;
+        return Ok(false);
     }
-    Ok(ok)
+    c.execute(
+        "UPDATE contacts SET verified = 0 WHERE channel = ?2 AND user_id != ?1
+         AND chat_id = (SELECT chat_id FROM contacts WHERE user_id = ?1 AND channel = ?2)",
+        (user_id, channel),
+    )?;
+    let verified = c.execute(
+        "UPDATE contacts SET verified = 1, code_hash = NULL WHERE user_id = ?1 AND channel = ?2",
+        (user_id, channel),
+    );
+    match verified {
+        Ok(_) => {}
+        Err(rusqlite::Error::SqliteFailure(e, _))
+            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            return Ok(false);
+        }
+        Err(e) => return Err(e),
+    }
+    // Other claims of this phone can never be confirmed now.
+    c.execute(
+        "DELETE FROM contacts WHERE channel = ?2 AND user_id != ?1 AND verified = 0
+         AND phone_key = (SELECT phone_key FROM contacts WHERE user_id = ?1 AND channel = ?2)",
+        (user_id, channel),
+    )?;
+    Ok(true)
 }
 
 /// The user behind a verified contact: `address` is a phone on WhatsApp, a user id on Telegram.
@@ -165,45 +190,42 @@ pub fn user(c: &Connection, channel: &str, address: &str) -> rusqlite::Result<Op
     )
 }
 
-/// Ties a Telegram account to the Telegram contacts with `phone`: the confirmed one, else every
-/// pending claim (each claimant confirms with their own code). The account leaves any other
-/// phone, and a different account than before must confirm again. Users, with whether linked.
-pub fn attach_telegram(
+/// Remembers that a Telegram account shared `phone` with the bot (one phone per account).
+/// The user already linked to that account, if any.
+pub fn share_telegram(
     c: &Connection,
     phone: &str,
-    telegram_id: &str,
-) -> rusqlite::Result<Vec<(User, bool)>> {
+    chat_id: &str,
+) -> rusqlite::Result<Option<User>> {
     let key = phone_key(&normalize_phone(phone));
     c.execute(
-        "UPDATE contacts SET chat_id = NULL, verified = 0
-         WHERE channel = 'telegram' AND chat_id = ?1 AND phone_key != ?2",
-        (telegram_id, &key),
+        "DELETE FROM telegram_shares WHERE phone_key = ?1 OR chat_id = ?2",
+        (&key, chat_id),
     )?;
-    let mut stmt = c.prepare(
-        "SELECT user_id, verified AND chat_id IS ?2 FROM contacts
-         WHERE channel = 'telegram' AND phone_key = ?1 ORDER BY verified DESC, user_id",
+    c.execute(
+        "INSERT INTO telegram_shares (phone_key, chat_id) VALUES (?1, ?2)",
+        (&key, chat_id),
     )?;
-    let rows: Vec<(i64, bool)> = stmt
-        .query_map((&key, telegram_id), |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut found = Vec::new();
-    for (user_id, linked) in rows {
-        if !linked {
-            c.execute(
-                "UPDATE contacts SET chat_id = ?1, verified = 0 WHERE user_id = ?2 AND channel = 'telegram'",
-                (telegram_id, user_id),
-            )?;
-        }
-        if let Some(u) = users::get(c, user_id)? {
-            found.push((u, linked));
-        }
-        if linked {
-            break; // the confirmed owner; other claims stay unanswered
-        }
-    }
-    Ok(found)
+    user(c, TELEGRAM, chat_id)
 }
 
+/// The Telegram account that shared the user's Telegram phone, now tied to their contact so the
+/// code can be sent there. None until that phone was shared with the bot.
+pub fn telegram_chat(c: &Connection, user_id: i64) -> rusqlite::Result<Option<String>> {
+    let chat: Option<String> = c
+        .query_row(
+            "SELECT s.chat_id FROM contacts k JOIN telegram_shares s ON s.phone_key = k.phone_key
+             WHERE k.user_id = ?1 AND k.channel = 'telegram'",
+            [user_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    c.execute(
+        "UPDATE contacts SET chat_id = ?2 WHERE user_id = ?1 AND channel = 'telegram'",
+        (user_id, &chat),
+    )?;
+    Ok(chat)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,6 +269,7 @@ mod tests {
             Some(Contact {
                 phone: phone.into(),
                 verified: false,
+                pending: false,
             })
         };
         assert_eq!(
@@ -375,27 +398,24 @@ mod tests {
     }
 
     #[test]
-    fn telegram_accounts_attach_by_phone_then_confirm() {
+    fn telegram_phones_shared_with_the_bot_before_or_after_saving_get_a_code() {
         let (c, ana) = setup();
-        assert_eq!(attach_telegram(&c, "+5511987654321", "42").unwrap(), vec![]);
-        set(&c, ana.id, TELEGRAM, "5511987654321").unwrap();
+        // Shared before the phone was saved: remembered, nobody linked yet.
+        assert_eq!(share_telegram(&c, "+551187654321", "42").unwrap(), None);
         assert_eq!(
-            attach_telegram(&c, "+551187654321", "42").unwrap(),
-            vec![(ana.clone(), false)]
+            telegram_chat(&c, ana.id).unwrap(),
+            None,
+            "no Telegram phone saved yet"
         );
+        set(&c, ana.id, TELEGRAM, "5511987654321").unwrap();
+        assert_eq!(telegram_chat(&c, ana.id).unwrap().as_deref(), Some("42"));
         let code = issue_code(&c, ana.id, TELEGRAM).unwrap().unwrap();
-        confirm(&c, ana.id, TELEGRAM, &code).unwrap();
+        assert!(confirm(&c, ana.id, TELEGRAM, &code).unwrap());
         assert_eq!(user(&c, TELEGRAM, "42").unwrap(), Some(ana.clone()));
         assert_eq!(
-            attach_telegram(&c, "5511987654321", "42").unwrap(),
-            vec![(ana.clone(), true)]
+            share_telegram(&c, "5511987654321", "42").unwrap(),
+            Some(ana)
         );
-        // Another Telegram account with that phone starts over.
-        assert_eq!(
-            attach_telegram(&c, "5511987654321", "43").unwrap(),
-            vec![(ana.clone(), false)]
-        );
-        assert_eq!(user(&c, TELEGRAM, "42").unwrap(), None);
     }
 
     #[test]
@@ -411,27 +431,20 @@ mod tests {
         )
         .unwrap();
         set(&c, ana.id, TELEGRAM, "5511987654321").unwrap();
-        attach_telegram(&c, "5511987654321", "42").unwrap();
+        share_telegram(&c, "5511987654321", "42").unwrap();
+        telegram_chat(&c, ana.id).unwrap();
         let code = issue_code(&c, ana.id, TELEGRAM).unwrap().unwrap();
         confirm(&c, ana.id, TELEGRAM, &code).unwrap();
-        // Account 42 changes its phone to the one stored for Bob.
+        // Account 42 changes its phone to the one Bob saved, and Bob confirms it.
         set(&c, bob.id, TELEGRAM, "5511911112222").unwrap();
+        share_telegram(&c, "5511911112222", "42").unwrap();
+        assert_eq!(telegram_chat(&c, bob.id).unwrap().as_deref(), Some("42"));
+        let code = issue_code(&c, bob.id, TELEGRAM).unwrap().unwrap();
+        assert!(confirm(&c, bob.id, TELEGRAM, &code).unwrap());
         assert_eq!(
-            attach_telegram(&c, "5511911112222", "42").unwrap(),
-            vec![(bob.clone(), false)]
+            user(&c, TELEGRAM, "42").unwrap(),
+            Some(bob),
+            "moved off Ana"
         );
-        assert_eq!(user(&c, TELEGRAM, "42").unwrap(), None, "unlinked from Ana");
-        // Two claims of one phone: each claimant gets a code, its owner decides.
-        let carl = users::create(
-            &c,
-            NewUser {
-                username: "carl",
-                display_name: "Carl",
-                locale: "en",
-            },
-        )
-        .unwrap();
-        set(&c, carl.id, TELEGRAM, "5511911112222").unwrap();
-        assert_eq!(attach_telegram(&c, "5511911112222", "42").unwrap().len(), 2);
     }
 }

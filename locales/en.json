@@ -46,7 +46,7 @@
   "profile.new_password": "New password (8+ characters)",
   "profile.change_password": "Change password",
   "profile.password_saved": "Password changed.",
-  "telegram.share_phone": "To use me, tap the button below to share your phone number. It must be the one registered in the household.",
+  "telegram.share_phone": "To use me, tap the button below to share your phone number, then press Verify on your profile.",
   "telegram.share_button": "Share my phone number",
   "telegram.linked": "Done, {name}! Your Telegram is linked. You can talk to me now.",
   "telegram.unregistered_group": "I do not know you yet. Send me a private message to link your account.",
@@ -285,11 +285,9 @@
   "profile.verified": "confirmed",
   "profile.unconfirmed": "not confirmed",
   "profile.code_whatsapp": "Code we sent to your WhatsApp",
-  "profile.code_telegram": "Code from the Telegram bot (open it and tap “Share my phone number”)",
+  "profile.code_telegram": "Code the Telegram bot sent you",
   "profile.confirm": "Confirm",
-  "profile.resend": "Send a new code",
   "profile.confirmed": "Phone confirmed.",
-  "profile.code_resent": "New code sent.",
   "profile.bad_code": "Wrong or expired code.",
   "code.message": "chatice code for @{user}: {code}. Type it on that profile to confirm this number. Not you? Ignore this message.",
   "profile.code_wait": "Wait a minute before asking for another code.",
@@ -297,5 +295,10 @@
   "admin.bot_photo_hint": "Download one and send it to @BotFather with /setuserpic.",
   "admin.bot_light": "Light",
   "admin.bot_dark": "Dark",
-  "admin.bot_green": "Green (app icon)"
+  "admin.bot_green": "Green (app icon)",
+  "profile.verify": "Verify",
+  "profile.code_sent": "Code sent. Type it below.",
+  "profile.channel_off": "This channel is off on the server.",
+  "profile.telegram_share": "Open the bot on Telegram, tap “Share my phone number”, then press Verify again.",
+  "telegram.shared": "Got your number. Now press Verify next to Telegram on your profile to get the code."
 }

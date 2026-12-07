@@ -57,7 +57,7 @@ Rules:
 - Long-term knowledge lives in notes (`notes.rs`, one markdown file per topic in `notes/`, tools `note_list` / `note_read` / `note_write`). The memory file (`memory.rs`, max 2000 chars, always in the system prompt) is a short index linking notes as `[[slug]]`; links to missing notes are rejected.
 - Before old turns are compacted away, a maintenance round (`prompt::MAINTAIN`, memory and note tools only) saves durable facts into notes and refactors the memory into a clean index.
 - Unregistered senders get a fixed reply from code, never the LLM.
-- Each user has one phone per channel (`store/contacts.rs`); only phones confirmed with a 6-digit code identify a sender. WhatsApp codes are sent by the bot when the phone is saved; Telegram codes once the user shares their phone with the bot (contact button). Codes are typed on `/profile`.
+- Each user has one phone per channel (`store/contacts.rs`); only phones confirmed with a 6-digit code identify a sender. Saving a phone sends nothing: the Verify button next to it saves that phone and sends the code through its channel (`chat::Outbox`). Telegram can only reach accounts that shared their phone with the bot (contact button, remembered in `telegram_shares`), so the user shares first, then verifies. Codes are typed on `/profile`.
 - Behaviour changes need an eval case in `src/agent/evals.rs` (expected tool calls, forbidden tools).
 
 ## Logging

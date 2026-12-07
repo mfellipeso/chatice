@@ -168,13 +168,12 @@ pub async fn create_user(
             )?;
             users::set_password(c, user.id, &hash).map_err(|e| e.to_string())?;
             users::set_pronouns(c, user.id, &f.pronouns)?;
-            let code = super::pages::save_contacts(c, &user, &f.whatsapp, &f.telegram)?;
-            Ok((user, code))
+            super::pages::save_contacts(c, &user, &f.whatsapp, &f.telegram)?;
+            Ok(user)
         })
     });
     match created {
-        Ok((user, code)) => {
-            super::pages::queue(&state, code);
+        Ok(user) => {
             info!(user = %user.username, "user created by admin");
             see_other("/admin", None)
         }
