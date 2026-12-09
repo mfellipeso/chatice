@@ -1,29 +1,42 @@
 [tools]
-rust = "stable"
+go = "1.27.4"
+node = "24"
 
 [env]
 _.file = ".env"
 
 [tasks.dev]
-description = "Run the bot, API and MCP server"
-run = "cargo run"
+description = "Run the web, API, MCP and Telegram bot"
+run = "go run ./src/cmd/chatice"
+
+[tasks.build]
+description = "Build the web app (embedded) and the binary into bin/chatice"
+run = [
+  "npm --prefix web ci",
+  "npm --prefix web run build",
+  "go build -ldflags \"-X chatice/src/internal/logging.Version=$(git describe --always --dirty)\" -o bin/chatice ./src/cmd/chatice",
+]
+
+[tasks.web]
+description = "Run the web app with hot reload (Vite on :5173, API proxied to the Go server)"
+run = "npm --prefix web run dev"
 
 [tasks.test]
-description = "Run unit and integration tests"
-run = "cargo test"
+description = "Run all tests"
+run = ["go test ./...", "npm --prefix web test"]
+
+[tasks.lint]
+description = "go vet, gofmt check and oxlint"
+run = ["go vet ./...", "test -z \"$(gofmt -l src)\"", "npm --prefix web run lint"]
+
+[tasks.chat]
+description = "Talk to the agent in the terminal as a user: mise run chat <username>"
+run = "go run ./src/cmd/chatice chat"
 
 [tasks.evals]
 description = "Run agent evals against the real model (costs API calls)"
-run = "cargo test evals -- --ignored --nocapture --test-threads=1"
-
-[tasks.chat]
-description = "Talk to the agent in the terminal, without WhatsApp"
-run = "cargo run -- chat"
+run = "go test ./src/internal/agent -run Evals -count=1 -v -evals"
 
 [tasks.migrate]
-description = "Database migrations: mise run migrate -- status|up|down|create <name>"
-run = "cargo run -q -- migrate"
-
-[tasks.lint]
-description = "Format check and clippy"
-run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings"]
+description = "Database migrations: mise run migrate -- status|up|down"
+run = "go run ./src/cmd/chatice migrate"

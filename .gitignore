@@ -1,12 +1,12 @@
-/target
 .env
 *.db
-*.db-*
-/logs
-/memory.md
-/notes
-*.db.bak*
-/reports
-/research_notes
-# Database copies (plaintext backups included) never go to git.
-chatice.db*
+*.db-shm
+*.db-wal
+/logs/
+/reports/
+/research_notes/
+/tmp/
+/bin/
+/web/node_modules/
+/src/internal/web/dist/*
+!/src/internal/web/dist/.gitkeep
