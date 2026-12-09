@@ -1,7 +1,7 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { act, api, list, sessionQuery, view} from '../api'
-import { thisMonth, useTr } from '../i18n'
-import { Check, Crumbs, Field, PersonSelect, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
+import { thisMonth, useTitle, useTr } from '../i18n'
+import { Check, Crumbs, Field, PersonSelect, Rows, Toolbar, Totals, useDrafts, useFilters, type Col } from '../ui'
 
 type Balance = { money_in: number; to_receive: number; spent: number; balance: number }
 
@@ -48,7 +48,7 @@ export function Balance() {
   ]
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs current={t('balance.title')} />
           <h1 className="display">{money(balance.balance)}</h1>
@@ -61,7 +61,7 @@ export function Balance() {
           ]}
         />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="incomes-title">
           <h2 className="pane-title" id="incomes-title">
             {t('balance.incomes')} <span className="dim">{incomes.length}</span>
@@ -79,7 +79,7 @@ export function Balance() {
           />
         </section>
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="deposits-title">
           <h2 className="pane-title" id="deposits-title">
             {t('balance.deposits')} · {tr.month(month)} <span className="dim">{deposits.length}</span>

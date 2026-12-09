@@ -1,19 +1,25 @@
-import { createRootRoute, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router'
-import { queryClient, sessionQuery, setupQuery } from './api'
-import { Admin, Setup } from './pages/admin'
-import { Balance } from './pages/balance'
-import { Card, Cards } from './pages/cards'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, type RouteComponent } from '@tanstack/react-router'
+import { queryClient, sessionQuery, setupQuery, view } from './api'
+import { filters } from './fields'
+import { thisMonth } from './i18n'
 import { Consent } from './pages/consent'
-import { Fixed } from './pages/fixed'
-import { Home } from './pages/home'
 import { Login } from './pages/login'
-import { Pots } from './pages/pots'
-import { Profile } from './pages/profile'
-import { Shopping, ShoppingList } from './pages/shopping'
-import { Transactions } from './pages/transactions'
-import { Wishes } from './pages/wishes'
 import { Shell } from './shell'
-import { filters } from './ui'
+
+// The other pages load when first visited: sign-in does not wait for the charts or the calendar.
+const Admin = lazyRouteComponent(() => import('./pages/admin'), 'Admin')
+const Setup = lazyRouteComponent(() => import('./pages/admin'), 'Setup')
+const Balance = lazyRouteComponent(() => import('./pages/balance'), 'Balance')
+const Card = lazyRouteComponent(() => import('./pages/cards'), 'Card')
+const Cards = lazyRouteComponent(() => import('./pages/cards'), 'Cards')
+const Fixed = lazyRouteComponent(() => import('./pages/fixed'), 'Fixed')
+const Home = lazyRouteComponent(() => import('./pages/home'), 'Home')
+const Pots = lazyRouteComponent(() => import('./pages/pots'), 'Pots')
+const Profile = lazyRouteComponent(() => import('./pages/profile'), 'Profile')
+const Shopping = lazyRouteComponent(() => import('./pages/shopping'), 'Shopping')
+const ShoppingList = lazyRouteComponent(() => import('./pages/shopping'), 'ShoppingList')
+const Transactions = lazyRouteComponent(() => import('./pages/transactions'), 'Transactions')
+const Wishes = lazyRouteComponent(() => import('./pages/wishes'), 'Wishes')
 
 const root = createRootRoute({
   // A fresh app goes straight to making its admin.
@@ -56,12 +62,24 @@ const admin = createRoute({
   component: Outlet,
 })
 
-const page = (path: string, component: () => React.ReactNode) =>
+const page = (path: string, component: RouteComponent) =>
   createRoute({ getParentRoute: () => user, path, component, validateSearch: filters })
 
 const routeTree = root.addChildren([
   user.addChildren([
-    page('/', Home),
+    createRoute({
+      getParentRoute: () => user,
+      path: '/',
+      component: Home,
+      validateSearch: filters,
+      // the month's numbers load alongside the page's code
+      loaderDeps: ({ search }) => ({ month: search.month }),
+      loader: ({ deps }) => {
+        const month = deps.month ?? thisMonth()
+        void queryClient.prefetchQuery(view('overview', month))
+        void queryClient.prefetchQuery(view('report', month))
+      },
+    }),
     page('/transactions', Transactions),
     page('/shopping', Shopping),
     page('/shopping/$id', ShoppingList),

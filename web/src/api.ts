@@ -1,5 +1,5 @@
 import { QueryCache, QueryClient, queryOptions } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
 
 // The browser holds no tokens: the Go server (a BFF) keeps the session in an HttpOnly cookie,
 // so every call is a same-origin fetch.
@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react'
 export type Row = Record<string, any>
 export type Page = { data: Row[]; page: number; per_page: number; total: number }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
     super(message)
@@ -114,26 +114,13 @@ export function glide<T>(change: () => Promise<T>): Promise<T> {
   })
 }
 
-// One error line for changes made outside a cell (cells show their own).
-let failure = ''
-const listeners = new Set<() => void>()
-let timer: number | undefined
-
-export function showError(message: string) {
-  failure = message
-  listeners.forEach((l) => l())
-  clearTimeout(timer)
-  timer = setTimeout(() => showError(''), 6000)
-}
-
-export function useFailure() {
-  return useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => failure,
-  )
+/** One error toast for changes made outside a cell (cells show their own): a text, or an error
+ * shown by its status when byStatus has one, else by its own message. */
+export function showError(err: unknown, byStatus: Record<number, string> = {}) {
+  toast.error(typeof err === 'string' ? err : ((err instanceof ApiError && byStatus[err.status]) || (err as Error).message))
 }
 
 /** Runs a change, showing its error. */
 export function act(p: Promise<unknown>) {
-  p.catch((e: Error) => showError(e.message))
+  p.catch((e) => showError(e))
 }

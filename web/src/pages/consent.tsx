@@ -1,7 +1,8 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { act, api, sessionQuery } from '../api'
-import { useTr } from '../i18n'
-import { useTitle } from '../ui'
+import { useTitle, useTr } from '../i18n'
+import { Check, X } from 'lucide-react'
+import { Button } from '../components/ui/button'
 
 const PARAMS = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state']
 
@@ -30,12 +31,14 @@ export function Consent() {
         </p>
         <p className="dim">└ {t('oauth.scope')}</p>
         <div className="row">
-          <button type="button" className="primary" onClick={() => decide(true)}>
-            ✓ {t('oauth.approve')}
-          </button>
-          <button type="button" onClick={() => decide(false)}>
-            ✗ {t('oauth.deny')}
-          </button>
+          <Button type="button" onClick={() => decide(true)}>
+            <Check />
+            {t('oauth.approve')}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => decide(false)}>
+            <X />
+            {t('oauth.deny')}
+          </Button>
         </div>
       </div>
     </section>

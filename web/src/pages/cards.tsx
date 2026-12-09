@@ -1,8 +1,9 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { act, list, write, type Row } from '../api'
-import { useTr } from '../i18n'
-import { Crumbs, Delete, Field, Icon, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
+import { PanelRight } from 'lucide-react'
+import { useTitle, useTr } from '../i18n'
+import { Crumbs, Delete, Field, OpenButton, Rows, Toolbar, Totals, useDrafts, useFilters, type Col } from '../ui'
 
 export function Cards() {
   const tr = useTr()
@@ -19,10 +20,12 @@ export function Cards() {
         <span className="name-cell">
           <Field row={k} field="name" ctx={ctx} label={t('cards.name')} placeholder={t('cards.name')} />
           {!ctx.draft && (
-            <Link className="open-btn" to="/cards/$id" params={{ id: String(k.id) }}>
-              <Icon name="open" />
-              {t('ui.open')}
-            </Link>
+            <OpenButton>
+              <Link to="/cards/$id" params={{ id: String(k.id) }}>
+                <PanelRight />
+                {t('ui.open')}
+              </Link>
+            </OpenButton>
           )}
         </span>
       ),
@@ -44,7 +47,7 @@ export function Cards() {
         <Crumbs current={t('cards.title')} />
         <h1 className="display">{t('cards.title')}</h1>
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="cards-title">
           <h2 className="pane-title" id="cards-title">
             {t('cards.all')} <span className="dim">{cards.length}</span>
@@ -54,7 +57,7 @@ export function Cards() {
             resource="cards"
             rows={cards}
             cols={cols}
-            del={(k) => ({ name: k.name })}
+            del={(k) => ({ name: k.name, detail: t('cards.confirm_delete') })}
             drafts={drafts}
             create={{ keys: ['name'] }}
             addLabel={t('cards.new_card')}
@@ -100,7 +103,7 @@ export function Card() {
   ].filter(Boolean)
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs parent={<Link to="/cards">{t('cards.title')}</Link>} current={card.last4 ? '•••• ' + card.last4 : card.name} />
           <h1 className="display">
@@ -110,6 +113,7 @@ export function Card() {
             <span className="small-link">{facts.join(' · ')}</span>
             <Delete
               label={t('cards.delete_card')}
+              detail={t('cards.confirm_delete')}
               onDelete={() => act(write('DELETE', '/cards/' + id).then(() => navigate({ to: '/cards' })))}
             />
           </div>
@@ -122,12 +126,12 @@ export function Card() {
           ]}
         />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="charges-title">
           <h2 className="pane-title" id="charges-title">
             {t('cards.charges')} <span className="dim">{charges.length}</span>
           </h2>
-          <Toolbar month={f.month ?? ''} search onNew={drafts.addTop} />
+          <Toolbar month="" search onNew={drafts.addTop} />
           <Rows
             resource="card_charges"
             rows={charges}

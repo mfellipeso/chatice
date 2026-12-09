@@ -1,7 +1,19 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { list } from '../api'
-import { useTr } from '../i18n'
-import { Check, Crumbs, Field, Icon, Rows, sum, Toolbar, Totals, useDrafts, useTitle, type Col } from '../ui'
+import { ExternalLink } from 'lucide-react'
+import { useState } from 'react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../components/ui/alert-dialog'
+import { useTitle, useTr } from '../i18n'
+import { Check, Crumbs, Field, OpenButton, Rows, sum, Toolbar, Totals, useDrafts, type Col } from '../ui'
 
 /** Things someone wants to buy. */
 export function Wishes() {
@@ -9,6 +21,8 @@ export function Wishes() {
   useTitle(t('wishes.title'))
   const wishes = useSuspenseQuery(list('wishes')).data.data
   const drafts = useDrafts()
+  // The link about to open, asked first: it leaves the app.
+  const [leaving, setLeaving] = useState<string>()
   const cols: Col[] = [
     {
       head: t('wishes.bought'),
@@ -22,12 +36,14 @@ export function Wishes() {
       className: 'dim',
       cell: (w, ctx) => (
         <span className="name-cell">
-          <Field row={w} field="link" ctx={ctx} label={t('wishes.link')} placeholder="https://…" className="link-cell" />
+          <Field row={w} field="link" ctx={ctx} label={t('wishes.link')} placeholder="https://…" />
           {/^https?:\/\//.test(w.link ?? '') && (
-            <a className="open-btn" href={w.link} target="_blank" rel="noopener noreferrer">
-              <Icon name="external" />
-              {t('ui.open')}
-            </a>
+            <OpenButton onClick={() => setLeaving(w.link)}>
+              <button type="button">
+                <ExternalLink />
+                {t('ui.open')}
+              </button>
+            </OpenButton>
           )}
         </span>
       ),
@@ -36,14 +52,14 @@ export function Wishes() {
   ]
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs current={t('wishes.title')} />
           <h1 className="display">{t('wishes.title')}</h1>
         </div>
         <Totals items={[[t('wishes.total'), money(sum(wishes.filter((w) => !w.bought), (w) => w.price ?? 0))]]} />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="wishes-title">
           <h2 className="pane-title" id="wishes-title">
             {t('wishes.all')} <span className="dim">{wishes.length}</span>
@@ -61,6 +77,24 @@ export function Wishes() {
           />
         </section>
       </section>
+      <AlertDialog open={!!leaving} onOpenChange={(open) => !open && setLeaving(undefined)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('wishes.leave_title')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('wishes.leave_body')} <span className="break-all text-foreground">{leaving}</span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('ui.cancel')}</AlertDialogCancel>
+            {/* opened here, not by a link: closing clears the address before a link would follow it */}
+            <AlertDialogAction onClick={() => window.open(leaving, '_blank', 'noopener,noreferrer')}>
+              <ExternalLink />
+              {t('ui.open')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }

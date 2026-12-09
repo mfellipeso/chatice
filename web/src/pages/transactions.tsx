@@ -1,11 +1,25 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { act, list, type Row } from '../api'
-import { today, useTr } from '../i18n'
-import { Check, Crumbs, cx, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col, type Ctx } from '../ui'
+import { cn } from 'cn'
+import { Badge } from '../components/ui/badge'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
+import { today, useTitle, useTr } from '../i18n'
+import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, type Col, type Ctx } from '../ui'
 
 const TYPES = ['one_off', 'bill', 'fixed', 'card', 'installments', 'income', 'saving']
 // One-off, bill and income entries can switch between those three types.
 const RETYPABLE = ['one_off', 'bill', 'income']
+
+/** Each type's colour: the chart colours of the home where it has one. */
+const TONE: Record<string, string> = {
+  one_off: 'text-muted-foreground',
+  bill: 'text-warn',
+  fixed: 'text-chart-3',
+  card: 'text-chart-1',
+  installments: 'text-chart-1',
+  income: 'text-ok',
+  saving: 'text-chart-5',
+}
 
 /** The ledger: every entry with its type, filtered by month, text and type. */
 export function Transactions() {
@@ -18,13 +32,18 @@ export function Transactions() {
   const now = today()
   const incoming = (r: Row) => r.type === 'income' || (r.type === 'saving' && r.amount < 0)
   const typeSelect = (r: Row, ctx: Ctx) => (
-    <select className={'tag ' + r.type} aria-label={t('ledger.type')} value={r.type} onChange={(e) => act(ctx.save({ type: e.currentTarget.value }))}>
-      {RETYPABLE.map((k) => (
-        <option key={k} value={k}>
-          {t('type.' + k)}
-        </option>
-      ))}
-    </select>
+    <Select value={r.type} onValueChange={(type) => act(ctx.save({ type }))}>
+      <SelectTrigger size="sm" className={TONE[r.type]} aria-label={t('ledger.type')}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {RETYPABLE.map((k) => (
+          <SelectItem key={k} value={k}>
+            {t('type.' + k)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
   const cols: Col[] = [
     {
@@ -41,10 +60,10 @@ export function Transactions() {
         RETYPABLE.includes(r.type) ? (
           typeSelect(r, ctx)
         ) : (
-          <span className={'tag ' + r.type}>
+          <Badge variant="outline" className={cn('border-current', TONE[r.type])}>
             {t('type.' + r.type)}
             {r.installments > 1 && ' · ' + r.installments + 'x'}
-          </span>
+          </Badge>
         ),
     },
     { head: t('ledger.category'), className: 'dim', cell: (r, ctx) => <Field row={r} field="category" ctx={ctx} label={t('ledger.category')} /> },
@@ -62,7 +81,7 @@ export function Transactions() {
   ]
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs current={t('ledger.title')} />
           <h1 className="display">{t('ledger.title')}</h1>
@@ -74,17 +93,17 @@ export function Transactions() {
           ]}
         />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="ledger-title">
           <h2 className="pane-title" id="ledger-title">
             {t('ledger.all')} <span className="dim">{rows.length}</span>
           </h2>
-          <Toolbar month={f.month ?? ''} search chips={[{ label: 'type.all' }, ...TYPES.map((k) => ({ value: k, label: 'type.' + k }))]} onNew={drafts.addTop} />
+          <Toolbar month="" search chips={[{ label: 'type.all' }, ...TYPES.map((k) => ({ value: k, label: 'type.' + k }))]} onNew={drafts.addTop} />
           <Rows
             resource="transactions"
             rows={rows}
             cols={cols}
-            rowClass={(r) => cx(r.type === 'bill' && r.paid && 'done') || undefined}
+            rowClass={(r) => (r.type === 'bill' && r.paid ? 'done' : undefined)}
             del={(r) => ({ name: r.description })}
             drafts={drafts}
             create={{ keys: ['description'], defaults: { type: 'one_off' } }}

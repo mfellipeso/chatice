@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { list} from '../api'
-import { thisMonth, useTr } from '../i18n'
-import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
+import { thisMonth, useTitle, useTr } from '../i18n'
+import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, type Col } from '../ui'
 
 /** Monthly bills paid outside a card, checked month by month. */
 export function Fixed() {
@@ -27,7 +27,7 @@ export function Fixed() {
   ]
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs current={t('fixed.title')} />
           <h1 className="display">{t('fixed.title')}</h1>
@@ -39,7 +39,7 @@ export function Fixed() {
           ]}
         />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="fixed-title">
           <h2 className="pane-title" id="fixed-title">
             {t('fixed.all')} <span className="dim">{fixed.length}</span>

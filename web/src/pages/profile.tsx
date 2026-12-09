@@ -1,61 +1,62 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import { api, ApiError, write, type User } from '../api'
-import { LOCALES, setLocale, useTr, type Locale } from '../i18n'
-import { Crumbs, useTitle } from '../ui'
+import { REGEXP_ONLY_DIGITS } from 'input-otp'
+import { Fragment, useState } from 'react'
+import { toast } from 'sonner'
+import { api, showError, write, type User } from '../api'
+import { Button } from '../components/ui/button'
+import { Input } from '../components/ui/input'
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '../components/ui/input-otp'
+import { Label } from '../components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
+import { type Locale, LOCALES, setLocale, useTitle, useTr } from '../i18n'
+import { Crumbs, EMPTY } from '../ui'
 
 type Contact = { channel: string; phone: string; verified: boolean; pending: boolean }
 type Profile = { user: User; contacts: Contact[]; channels: { name: string; on: boolean }[] }
 
 export const PRONOUNS = ['he', 'she', 'they', 'any']
 
-type Note = { ok?: string; error?: string }
-
-function Notice({ note }: { note: Note }) {
-  if (note.ok)
-    return (
-      <p className="ok" role="status">
-        ✓ {note.ok}
-      </p>
-    )
-  if (note.error)
-    return (
-      <p className="error" role="alert">
-        ✗ {note.error}
-      </p>
-    )
-  return null
-}
-
 export function LocaleSelect({ label, value }: { label: string; value: string }) {
   const { t } = useTr()
   return (
     <>
-      <label htmlFor="locale">{label}</label>
-      <select id="locale" name="locale" defaultValue={value || 'pt-BR'}>
-        {LOCALES.map((l) => (
-          <option key={l} value={l}>
-            {t('lang.' + l)}
-          </option>
-        ))}
-      </select>
+      <Label htmlFor="locale">{label}</Label>
+      <Select name="locale" defaultValue={value || 'pt-BR'}>
+        <SelectTrigger id="locale" className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {LOCALES.map((l) => (
+            <SelectItem key={l} value={l}>
+              {t('lang.' + l)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </>
   )
 }
 
 export function PronounSelect({ value }: { value: string }) {
   const { t } = useTr()
+  const [picked, setPicked] = useState(value || EMPTY)
   return (
     <>
-      <label htmlFor="pronouns">{t('ui.pronouns')}</label>
-      <select id="pronouns" name="pronouns" defaultValue={value}>
-        <option value="">{t('pronouns.none')}</option>
-        {PRONOUNS.map((p) => (
-          <option key={p} value={p}>
-            {t('pronouns.' + p)}
-          </option>
-        ))}
-      </select>
+      <Label htmlFor="pronouns">{t('ui.pronouns')}</Label>
+      <Select value={picked} onValueChange={setPicked}>
+        <SelectTrigger id="pronouns" className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={EMPTY}>{t('pronouns.none')}</SelectItem>
+          {PRONOUNS.map((p) => (
+            <SelectItem key={p} value={p}>
+              {t('pronouns.' + p)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <input type="hidden" name="pronouns" value={picked === EMPTY ? '' : picked} />
     </>
   )
 }
@@ -65,10 +66,10 @@ export function NewPassword({ name, label }: { name: string; label: string }) {
   const { t } = useTr()
   return (
     <>
-      <label htmlFor={name}>{label}</label>
-      <input id={name} name={name} type="password" autoComplete="new-password" minLength={8} required />
-      <label htmlFor="confirm">{t('ui.repeat_password')}</label>
-      <input id="confirm" name="confirm" type="password" autoComplete="new-password" minLength={8} required />
+      <Label htmlFor={name}>{label}</Label>
+      <Input id={name} name={name} type="password" autoComplete="new-password" minLength={8} required />
+      <Label htmlFor="confirm">{t('ui.repeat_password')}</Label>
+      <Input id="confirm" name="confirm" type="password" autoComplete="new-password" minLength={8} required />
     </>
   )
 }
@@ -86,10 +87,7 @@ export function Profile() {
   const { t } = useTr()
   useTitle(t('profile.title'))
   const p = useSuspenseQuery({ queryKey: ['profile'], queryFn: () => api<Profile>('/profile') }).data
-  const [note, setNote] = useState<Note>({})
-  const [pwNote, setPwNote] = useState<Note>({})
   const contact = (channel: string) => p.contacts.find((c) => c.channel === channel)
-  const fail = (e: unknown) => setNote({ error: (e as Error).message })
 
   const save = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -101,9 +99,9 @@ export function Profile() {
         if (phone.replace(/\D/g, '') !== (contact(c.name)?.phone ?? '')) await write('PUT', '/profile/phones/' + c.name, { phone })
       }
       setLocale(f.get('locale') as Locale)
-      setNote({ ok: t('profile.saved') })
+      toast.success(t('profile.saved'))
     } catch (err) {
-      fail(err)
+      showError(err)
     }
   }
 
@@ -113,9 +111,10 @@ export function Profile() {
       await write('PUT', '/profile/phones/' + channel, { phone: new FormData(form).get(channel) })
       const { status } = await write<{ status: string }>('POST', '/profile/phones/' + channel + '/code')
       const key = CODE_STATUS[status]?.(channel) ?? status
-      setNote(status === 'code_sent' ? { ok: t(key) } : { error: t(key) })
+      if (status === 'code_sent') toast.success(t(key))
+      else showError(t(key))
     } catch (err) {
-      fail(err)
+      showError(err)
     }
   }
 
@@ -123,9 +122,9 @@ export function Profile() {
     e.preventDefault()
     try {
       await write('POST', '/profile/phones/' + channel + '/confirm', { code: new FormData(e.currentTarget).get('code') })
-      setNote({ ok: t('profile.confirmed') })
+      toast.success(t('profile.confirmed'))
     } catch (err) {
-      setNote({ error: err instanceof ApiError && err.status === 422 ? t('profile.bad_code') : (err as Error).message })
+      showError(err, { 422: t('profile.bad_code') })
     }
   }
 
@@ -133,14 +132,13 @@ export function Profile() {
     e.preventDefault()
     const form = e.currentTarget
     const f = new FormData(form)
-    if (f.get('new') !== f.get('confirm')) return setPwNote({ error: t('profile.password_mismatch') })
+    if (f.get('new') !== f.get('confirm')) return showError(t('profile.password_mismatch'))
     try {
       await api('/profile/password', { method: 'PUT', body: { current: f.get('current'), new: f.get('new') } })
       form.reset()
-      setPwNote({ ok: t('profile.password_saved') })
+      toast.success(t('profile.password_saved'))
     } catch (err) {
-      const status = err instanceof ApiError ? err.status : 0
-      setPwNote({ error: status === 403 ? t('profile.password_wrong') : status === 422 ? t('profile.password_short') : (err as Error).message })
+      showError(err, { 403: t('profile.password_wrong'), 422: t('profile.password_short') })
     }
   }
 
@@ -150,61 +148,60 @@ export function Profile() {
         <Crumbs current={t('profile.title') + ' · ' + p.user.username} />
         <h1 className="display">{t('profile.headline')}</h1>
       </section>
-      <section className="block">
+      <section className="page-block">
         <div className="panes">
           <section className="pane">
             <h2 className="pane-title">{t('profile.title')}</h2>
-            <Notice note={note} />
             <form className="stack" onSubmit={save}>
-              <label htmlFor="display_name">{t('profile.display_name')}</label>
-              <input id="display_name" name="display_name" type="text" autoComplete="nickname" defaultValue={p.user.display_name} required />
+              <Label htmlFor="display_name">{t('profile.display_name')}</Label>
+              <Input id="display_name" name="display_name" type="text" autoComplete="nickname" defaultValue={p.user.display_name} required />
               {p.channels.map((c) => {
                 const k = contact(c.name)
                 return (
-                  <div key={c.name} style={{ display: 'contents' }}>
-                    <label htmlFor={c.name}>
+                  <Fragment key={c.name}>
+                    <Label htmlFor={c.name}>
                       {t('profile.' + c.name)}
-                      {k && ' · '}
-                      {k && <span className="dim">{k.verified ? '✓ ' + t('profile.verified') : t('profile.unconfirmed')}</span>}
-                    </label>
+                      {k && <span className="dim">· {k.verified ? '✓ ' + t('profile.verified') : t('profile.unconfirmed')}</span>}
+                    </Label>
                     <div className="field-row">
-                      <input id={c.name} name={c.name} type="tel" inputMode="tel" autoComplete="off" defaultValue={k?.phone ?? ''} />
+                      <Input id={c.name} name={c.name} type="tel" inputMode="tel" autoComplete="off" defaultValue={k?.phone ?? ''} />
                       {!k?.verified && (
-                        <button type="button" onClick={(e) => verify(c.name, e.currentTarget.form!)}>
+                        <Button type="button" variant="outline" onClick={(e) => verify(c.name, e.currentTarget.form!)}>
                           {t('profile.verify')}
-                        </button>
+                        </Button>
                       )}
                     </div>
                     {k?.pending && (
                       <>
-                        <label htmlFor={'code-' + c.name}>{t('profile.code_' + c.name)}</label>
+                        <Label htmlFor={'code-' + c.name}>{t('profile.code_' + c.name)}</Label>
                         <div className="field-row">
-                          <input
+                          <InputOTP
                             id={'code-' + c.name}
                             name="code"
                             form={'confirm-' + c.name}
-                            className="otp"
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            pattern="[0-9]{6}"
+                            maxLength={6}
+                            pattern={REGEXP_ONLY_DIGITS}
                             required
-                            onInput={(e) => /^\d{6}$/.test(e.currentTarget.value) && e.currentTarget.form?.requestSubmit()}
-                          />
-                          <button type="submit" form={'confirm-' + c.name}>
+                            onComplete={() => document.querySelector<HTMLFormElement>('#confirm-' + c.name)?.requestSubmit()}
+                          >
+                            <InputOTPGroup>
+                              {[0, 1, 2, 3, 4, 5].map((i) => (
+                                <InputOTPSlot key={i} index={i} />
+                              ))}
+                            </InputOTPGroup>
+                          </InputOTP>
+                          <Button type="submit" variant="outline" form={'confirm-' + c.name}>
                             {t('profile.confirm')}
-                          </button>
+                          </Button>
                         </div>
                       </>
                     )}
-                  </div>
+                  </Fragment>
                 )
               })}
               <LocaleSelect label={t('profile.locale')} value={p.user.locale} />
               <PronounSelect value={p.user.pronouns ?? ''} />
-              <button type="submit" className="primary">
-                ❯ {t('profile.save')}
-              </button>
+              <Button type="submit">❯ {t('profile.save')}</Button>
             </form>
             {p.channels.map((c) => (
               <form key={c.name} id={'confirm-' + c.name} hidden onSubmit={confirm(c.name)} />
@@ -212,15 +209,12 @@ export function Profile() {
           </section>
           <section className="pane">
             <h2 className="pane-title">{t('profile.password_title')}</h2>
-            <Notice note={pwNote} />
             <form className="stack" onSubmit={changePassword}>
               <input type="text" name="username" autoComplete="username" defaultValue={p.user.username} hidden />
-              <label htmlFor="current">{t('profile.current_password')}</label>
-              <input id="current" name="current" type="password" autoComplete="current-password" required />
+              <Label htmlFor="current">{t('profile.current_password')}</Label>
+              <Input id="current" name="current" type="password" autoComplete="current-password" required />
               <NewPassword name="new" label={t('profile.new_password')} />
-              <button type="submit" className="primary">
-                ❯ {t('profile.change_password')}
-              </button>
+              <Button type="submit">❯ {t('profile.change_password')}</Button>
             </form>
           </section>
         </div>

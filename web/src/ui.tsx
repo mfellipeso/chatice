@@ -1,93 +1,36 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react'
+import { cn } from 'cn'
+import { Calendar as CalendarIcon, CalendarDays, ChevronLeft, ChevronRight, ListFilter, Plus, Search, Trash2 } from 'lucide-react'
+import { enUS, ptBR } from 'react-day-picker/locale'
+import { Fragment, useDeferredValue, useRef, useState, type ReactNode } from 'react'
 import { act, glide, patchRows, write, type Row } from './api'
-import { kindOf, parseField } from './fields'
-import { useTr } from './i18n'
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from './components/ui/breadcrumb'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from './components/ui/alert-dialog'
+import { Button } from './components/ui/button'
+import { Calendar } from './components/ui/calendar'
+import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
+import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group'
+import { kindOf, localDate, parseField, filters, type Filters } from './fields'
+import { thisMonth, today, useTr } from './i18n'
 
-export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ')
-
-const ICONS: Record<string, ReactNode> = {
-  trash: <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" />,
-  plus: <path d="M12 5v14M5 12h14" />,
-  search: (
-    <>
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-3.5-3.5" />
-    </>
-  ),
-  open: (
-    <>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M14 4v16" />
-    </>
-  ),
-  cart: (
-    <>
-      <path d="M3 4h2l2.4 11h10.8L20.5 8H6.3" />
-      <circle cx="9.5" cy="19" r="1.3" />
-      <circle cx="17" cy="19" r="1.3" />
-    </>
-  ),
-  card: (
-    <>
-      <rect x="3" y="5.5" width="18" height="13" rx="2" />
-      <path d="M3 10h18M7 15h3" />
-    </>
-  ),
-  bill: (
-    <>
-      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z" />
-      <path d="M9 8h6M9 12h6M9 16h3" />
-    </>
-  ),
-  repeat: <path d="M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3" />,
-  external: <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />,
-  filter: <path d="M3 6h18M6 12h12M10 18h4" />,
-  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
-  alert: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v5M12 16.5v.5" />
-    </>
-  ),
-  left: <path d="M15 5l-7 7 7 7" />,
-  right: <path d="M9 5l7 7-7 7" />,
-  down: <path d="M6 9l6 6 6-6" />,
-  pot: (
-    <>
-      <path d="M5 11a7 6 0 0 1 14 0v3a6 5 0 0 1-3 4.3V20h-3v-1h-2v1H8v-1.7A6 5 0 0 1 5 14Z" />
-      <path d="M10 6.5h4M9 4.5h6" />
-      <circle cx="15.5" cy="11" r=".6" />
-    </>
-  ),
-  calendar: (
-    <>
-      <rect x="3" y="5" width="18" height="16" rx="2" />
-      <path d="M3 10h18M8 3v4M16 3v4" />
-    </>
-  ),
-  in: <path d="M12 4v13M6 11l6 6 6-6M5 20h14" />,
-}
-
-export function Icon({ name }: { name: string }) {
-  return (
-    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-      {ICONS[name]}
-    </svg>
-  )
-}
-
-/** The page title: "what · chatice". */
-export function useTitle(what?: string) {
-  const { t } = useTr()
-  useEffect(() => {
-    document.title = what ? what + ' · ' + t('app.title') : t('app.title')
-  }, [what, t])
-}
+/** "None" or "all" in a Radix Select or ToggleGroup, whose items cannot have an empty value. */
+export const EMPTY = '*'
 
 /** A Notion-style cell: shows its value; click or tab into it to edit, saved on blur. Enter
  * saves, Escape cancels. A refused value stays marked with the reason. */
-export function Cell(props: {
+function Cell(props: {
   shown: string
   raw?: string
   label: string
@@ -101,8 +44,13 @@ export function Cell(props: {
   const [error, setError] = useState('')
   // While editing, the cell keeps at least the width it had, so its column does not jump.
   const [width, setWidth] = useState<number>()
+  // What is being typed: drawn (hidden) in the cell so it keeps its size and the text its place.
+  const [draft, setDraft] = useState('')
   const start = (el: HTMLElement) => {
-    if (!editing) setWidth(el.getBoundingClientRect().width)
+    if (!editing) {
+      setWidth(el.getBoundingClientRect().width)
+      setDraft(raw)
+    }
     setEditing(true)
   }
   const cancel = useRef(false)
@@ -120,7 +68,7 @@ export function Cell(props: {
   }
   return (
     <span
-      className={cx('cell', className, error && 'invalid')}
+      className={cn('cell', className, error && 'invalid')}
       data-field={field}
       data-error={error || undefined}
       data-placeholder={placeholder}
@@ -132,22 +80,33 @@ export function Cell(props: {
       onClick={(e) => start(e.currentTarget)}
     >
       {editing ? (
-        <input
-          autoFocus
-          size={1}
-          defaultValue={raw}
-          aria-label={label}
-          aria-invalid={error ? true : undefined}
-          placeholder={placeholder}
-          onBlur={(e) => done(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-            if (e.key === 'Escape') {
-              cancel.current = true
-              e.currentTarget.blur()
-            }
-          }}
-        />
+        <>
+          <span className="cell-mirror" aria-hidden="true">
+            {draft || placeholder || '\u00a0'}
+          </span>
+          {/* a textarea, not an input: like the text it starts at the top and wraps the same way */}
+          <textarea
+            autoFocus
+            onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+            rows={1}
+            value={draft}
+            aria-label={label}
+            aria-invalid={error ? true : undefined}
+            placeholder={placeholder}
+            onChange={(e) => setDraft(e.currentTarget.value.replace(/\n/g, ' '))}
+            onBlur={(e) => done(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                e.currentTarget.blur()
+              }
+              if (e.key === 'Escape') {
+                cancel.current = true
+                e.currentTarget.blur()
+              }
+            }}
+          />
+        </>
       ) : (
         shown
       )}
@@ -180,14 +139,14 @@ export function Field(props: {
   const blank = v === null || v === undefined || v === ''
   const shown = blank ? '' : kind === 'money' ? tr.money(Number(v)) : kind === 'date' ? tr.date(String(v)) : String(v)
   const raw = !blank && kind === 'money' ? tr.decimal(Number(v)) : shown
-  return (
+  const cell = (
     <Cell
       field={field}
       shown={shown}
       raw={raw}
       label={label}
       placeholder={placeholder}
-      className={cx(kind === 'money' && 'money', className)}
+      className={className}
       onSave={(text) => {
         const parsed = parseField(field, text)
         if (parsed === undefined) throw new Error(tr.t('ui.invalid'))
@@ -195,51 +154,203 @@ export function Field(props: {
       }}
     />
   )
+  if (kind !== 'date') return cell
+  return (
+    <span className="date-cell">
+      {cell}
+      <DatePick value={blank ? undefined : String(v)} label={label} onPick={(day) => act(ctx.save({ [field]: day }))} />
+    </span>
+  )
+}
+
+// The dropdown layout otherwise stops at the end of this year: bills and installments run later.
+const LAST_MONTH = new Date(new Date().getFullYear() + 10, 11)
+
+/** A calendar for a date cell: the day picked is saved (typing in the cell still works). */
+function DatePick({ value, label, onPick }: { value?: string; label: string; onPick: (day: string) => void }) {
+  const tr = useTr()
+  const [open, setOpen] = useState(false)
+  const selected = localDate(value)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" size="icon-xs" className="date-pick text-muted-foreground" aria-label={tr.t('ui.pick_date') + ': ' + label}>
+          <CalendarDays />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar
+          mode="single"
+          locale={tr.locale === 'pt-BR' ? ptBR : enUS}
+          captionLayout="dropdown"
+          formatters={{ formatMonthDropdown: (d) => tr.shortMonth(thisMonth(d)) }}
+          selected={selected}
+          defaultMonth={selected}
+          endMonth={LAST_MONTH}
+          onSelect={(d) => {
+            if (d) onPick(today(d))
+            setOpen(false)
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** The toolbar's month: a year of months in a popover. Optional ones can go back to all months. */
+function MonthPicker({ value, optional, onChange }: { value?: string; optional: boolean; onChange: (month?: string) => void }) {
+  const tr = useTr()
+  const { t } = tr
+  const [open, setOpen] = useState(false)
+  const [year, setYear] = useState(0)
+  const shown = Number((value || thisMonth()).slice(0, 4))
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (o) setYear(shown)
+      }}
+    >
+      <PopoverTrigger asChild>
+        {value ? (
+          <Button type="button" variant="outline" size="sm" className="mr-1" aria-label={t('ui.month') + ': ' + tr.month(value)}>
+            <CalendarIcon />
+            {tr.month(value)}
+          </Button>
+        ) : (
+          <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('ui.month')}>
+            <CalendarIcon />
+          </Button>
+        )}
+      </PopoverTrigger>
+      <PopoverContent className="w-64" align="end">
+        <div className="flex items-center justify-between">
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={t('ui.prev_year')} onClick={() => setYear(year - 1)}>
+            <ChevronLeft />
+          </Button>
+          <span className="text-sm font-medium">{year}</span>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={t('ui.next_year')} onClick={() => setYear(year + 1)}>
+            <ChevronRight />
+          </Button>
+        </div>
+        <div className="mt-2 grid grid-cols-3 gap-1">
+          {Array.from({ length: 12 }, (_, i) => {
+            const ym = thisMonth(new Date(year, i, 1))
+            return (
+              <Button
+                key={ym}
+                type="button"
+                size="sm"
+                variant={ym === value ? 'default' : 'ghost'}
+                aria-pressed={ym === value}
+                aria-label={tr.month(ym)}
+                onClick={() => {
+                  onChange(ym)
+                  setOpen(false)
+                }}
+              >
+                {tr.shortMonth(ym)}
+              </Button>
+            )
+          })}
+        </div>
+        {optional && value && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mt-1 w-full"
+            onClick={() => {
+              onChange(undefined)
+              setOpen(false)
+            }}
+          >
+            {t('ui.all_months')}
+          </Button>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** A row's header cell: reads like the other cells (shadcn's header cell is bold and never wraps). */
+export function RowHead({ className, ...props }: React.ComponentProps<typeof TableHead>) {
+  return <TableHead scope="row" className={cn('font-normal whitespace-normal', className)} {...props} />
 }
 
 /** The ink checkbox; its row glides to where it now belongs. */
 export function Check({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => Promise<unknown> }) {
   return (
-    <button type="button" className={cx('check', checked && 'checked')} aria-pressed={checked} aria-label={label} onClick={() => act(glide(onToggle))} />
+    <button type="button" className={cn('check', checked && 'checked')} aria-pressed={checked} aria-label={label} onClick={() => act(glide(onToggle))} />
   )
 }
 
-/** The trash button. */
-export function Delete({ label, onDelete }: { label: string; onDelete: () => void }) {
+/** The trash button. It asks first (detail: what else goes with it); ask={false} for an unsaved row. */
+export function Delete({ label, onDelete, name, detail, ask = true }: { label: string; onDelete: () => void; name?: string; detail?: string; ask?: boolean }) {
+  const { t } = useTr()
+  const button = (
+    <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" aria-label={label} title={label} onClick={ask ? undefined : onDelete}>
+      <Trash2 />
+    </Button>
+  )
+  if (!ask) return button
   return (
-    <button type="button" className="icon-btn danger" aria-label={label} title={label} onClick={onDelete}>
-      <Icon name="trash" />
-    </button>
+    <AlertDialog>
+      <AlertDialogTrigger asChild>{button}</AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t('ui.confirm_delete')}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {name && <span className="block break-words text-foreground">{name}</span>}
+            {detail ?? t('ui.cannot_undo')}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t('ui.cancel')}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onDelete}>
+            <Trash2 />
+            {t('ui.delete')}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
+/** The "open" button of a name cell, shown on row hover. */
+export function OpenButton(props: React.ComponentProps<typeof Button>) {
+  return (
+    <Button asChild variant="outline" size="xs" className="open-btn" {...props} />
+  )
+}
 export function Crumbs({ parent, current }: { parent?: ReactNode; current: string }) {
   const { t } = useTr()
+  const links = [
+    <Link key="home" to="/" activeOptions={{ exact: true }}>
+      {t('nav.home')}
+    </Link>,
+    parent,
+  ].filter(Boolean)
   return (
-    <nav className="eyebrow crumbs" aria-label={t('ui.breadcrumb')}>
-      <Link to="/" activeOptions={{ exact: true }}>
-        {t('nav.home')}
-      </Link>
-      {parent}
-      <span aria-current="page">{current}</span>
-    </nav>
+    <Breadcrumb aria-label={t('ui.breadcrumb')} className="mb-5">
+      <BreadcrumbList>
+        {links.map((l, i) => (
+          <Fragment key={i}>
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild>{l}</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+          </Fragment>
+        ))}
+        <BreadcrumbItem>
+          <BreadcrumbPage>{current}</BreadcrumbPage>
+        </BreadcrumbItem>
+      </BreadcrumbList>
+    </Breadcrumb>
   )
 }
 
-/** A progress bar filled to pct (0..1). */
-export function Meter({ pct, title, className }: { pct: number; title?: string; className?: string }) {
-  return (
-    <span className={cx('meter', className)} title={title}>
-      <span style={{ width: (pct * 100).toFixed(1) + '%' }} />
-    </span>
-  )
-}
-
-/** The page's filters, kept in the URL. */
-export type Filters = { month?: string; q?: string; status?: string }
-
-const text = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : String(v))
-export const filters = (s: Record<string, unknown>): Filters => ({ month: text(s.month), q: text(s.q), status: text(s.status) })
 
 /** The filters the page's data follows. Deferred: a filter change keeps the current rows on screen
  * while the new query suspends, instead of blanking the page until it loads. */
@@ -247,16 +358,16 @@ export function useFilters(): Filters {
   return useDeferredValue(useSearch({ strict: false }) as Filters)
 }
 
-export function useSetFilters() {
+function useSetFilters() {
   const navigate = useNavigate()
   return (patch: Filters) =>
     navigate({ to: '.', replace: true, search: ((prev: Filters) => filters({ ...prev, ...patch })) as never })
 }
 
-export type Chip = { value?: string; label: string }
+type Chip = { value?: string; label: string }
 
 /** The pane toolbar: month picker, expanding search, filter chips, "New". */
-export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[]; onNew?: () => void; newButton?: ReactNode }) {
+export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[]; onNew?: () => void }) {
   const tr = useTr()
   const { t } = tr
   const f = useSearch({ strict: false }) as Filters // not deferred: the controls answer at once
@@ -266,86 +377,74 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
   return (
     <>
       <div className="pane-toolbar">
-        {props.month !== undefined && (
-          <form className={cx('month-filter', props.month && 'open')} onSubmit={(e) => e.preventDefault()}>
-            <span className="icon-btn" data-toggle-month aria-hidden="true">
-              <Icon name="calendar" />
-            </span>
-            <input
-              type="month"
-              value={f.month ?? props.month}
-              aria-label={t('ui.month')}
-              onChange={(e) => set({ month: e.currentTarget.value })}
-              onClick={(e) => {
-                // The field covers the calendar icon: a click anywhere opens the native picker.
-                try {
-                  e.currentTarget.showPicker()
-                } catch {
-                  // no picker for month fields (Firefox): it stays a text field
-                }
-              }}
-            />
-          </form>
-        )}
+        {props.month !== undefined && <MonthPicker value={f.month ?? (props.month || undefined)} optional={props.month === ''} onChange={(month) => set({ month })} />}
         {props.search && (
           <form
-            className={cx('toolbar-search', searching && 'open')}
+            className={cn('toolbar-search', searching && 'open')}
             role="search"
             onSubmit={(e) => {
               e.preventDefault()
               set({ q: String(new FormData(e.currentTarget).get('q') ?? '') })
             }}
           >
-            <button type="button" className="icon-btn" aria-label={t('ui.search')} onClick={() => setSearching(!searching)}>
-              <Icon name="search" />
-            </button>
+            <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('ui.search')} onClick={() => setSearching(!searching)}>
+              <Search />
+            </Button>
             <input type="search" name="q" defaultValue={f.q} placeholder={t('ui.search_placeholder')} aria-label={t('ui.search')} autoComplete="off" enterKeyHint="search" />
           </form>
         )}
         {props.chips && (
-          <button
+          <Button
             type="button"
-            className={cx('icon-btn', f.status && 'active')}
+            variant="ghost"
+            size="icon"
+            className={cn('text-muted-foreground aria-expanded:text-brand', f.status && 'text-brand')}
             aria-controls="filters"
             aria-expanded={filtering}
             aria-label={t('ui.filters')}
             onClick={() => setFiltering(!filtering)}
           >
-            <Icon name="filter" />
-          </button>
+            <ListFilter />
+          </Button>
         )}
         {props.onNew && (
-          <button type="button" className="primary small new-btn" onClick={() => props.onNew!()}>
-            <Icon name="plus" />
+          <Button type="button" size="sm" className="ml-2" onClick={() => props.onNew!()}>
+            <Plus />
             {t('ui.new')}
-          </button>
+          </Button>
         )}
-        {props.newButton}
       </div>
       {props.chips && (
         <div className="filter-row" id="filters" hidden={!filtering}>
-          <nav className="chips" aria-label={t('ui.filters')}>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            aria-label={t('ui.filters')}
+            value={f.status ?? EMPTY}
+            onValueChange={(v) => set({ status: v && v !== EMPTY ? v : undefined })}
+          >
             {props.chips.map((c) => (
-              <a
-                key={c.label}
-                href={'?' + new URLSearchParams({ ...(c.value ? { status: c.value } : {}) })}
-                aria-current={f.status === c.value ? 'true' : undefined}
-                onClick={(e) => {
-                  e.preventDefault()
-                  set({ status: c.value })
-                }}
-              >
+              <ToggleGroupItem key={c.label} value={c.value ?? EMPTY}>
                 {t(c.label)}
-              </a>
+              </ToggleGroupItem>
             ))}
-          </nav>
+          </ToggleGroup>
         </div>
       )}
     </>
   )
 }
 
-export type Draft = { id: number; values: Row; top: boolean }
+/** A click anywhere in a table cell edits its value, not only a click on the text. */
+function editCell(e: React.MouseEvent<HTMLElement>) {
+  // React bubbles clicks from portals (a cell's date picker) through the cell: those are not for it.
+  if (!e.currentTarget.contains(e.target as Node)) return
+  if ((e.target as Element).closest('.cell, button, a, textarea, input, [role="combobox"]')) return
+  e.currentTarget.querySelector<HTMLElement>('.cell')?.focus()
+}
+
+type Draft = { id: number; values: Row; top: boolean }
 
 // The draft just added, whose first cell gets the focus.
 let fresh = 0
@@ -384,7 +483,7 @@ export function Rows(props: {
   rows: Row[]
   cols: Col[]
   rowClass?: (r: Row) => string | undefined
-  del?: (r: Row) => { name: string }
+  del?: (r: Row) => { name: string; detail?: string }
   drafts?: Drafts
   /** New rows: fields they need before they are created, fixed and default values. */
   create?: { keys: string[]; extra?: Row; defaults?: Row }
@@ -413,15 +512,12 @@ export function Rows(props: {
   })
   const tds = (r: Row, ctx: Ctx) =>
     cols.map((c, i) => {
-      const className = cx(c.num && 'num', typeof c.className === 'function' ? c.className(r) : c.className) || undefined
-      return c.rowHeader ? (
-        <th key={i} scope="row" className={className}>
+      const className = cn(c.num && 'num', typeof c.className === 'function' ? c.className(r) : c.className) || undefined
+      const C = c.rowHeader ? RowHead : TableCell
+      return (
+        <C key={i} className={className} onClick={editCell}>
           {c.cell(r, ctx)}
-        </th>
-      ) : (
-        <td key={i} className={className}>
-          {c.cell(r, ctx)}
-        </td>
+        </C>
       )
     })
   // Done rows sink below the open ones (stable: each group keeps the server's order).
@@ -430,68 +526,63 @@ export function Rows(props: {
   const draftRows = (top: boolean) =>
     drafts?.list
       .filter((d) => d.top === top)
-      .map((d) => (            
-              <tr
-                key={'draft' + d.id}
-                ref={(el) => {
-                  if (el && d.id === fresh) {
-                    fresh = 0
-                    // The first field it needs, else the first one.
-                    const key = create?.keys[0]
-                    ;(el.querySelector<HTMLElement>('.cell[data-field="' + key + '"]') ?? el.querySelector<HTMLElement>('.cell'))?.focus()
-                  }
-                }}
-              >
-                {tds({ ...create?.defaults, ...d.values }, draftCtx(d))}
-                {props.del && (
-                  <td className="row-actions">
-                    <Delete label={t('ui.delete')} onDelete={() => drafts.drop(d.id)} />
-                  </td>
-                )}
-              </tr>
-            ))
+      .map((d) => (
+        <TableRow
+          key={'draft' + d.id}
+          ref={(el) => {
+            if (el && d.id === fresh) {
+              fresh = 0
+              // The first field it needs, else the first one.
+              const key = create?.keys[0]
+              ;(el.querySelector<HTMLElement>('.cell[data-field="' + key + '"]') ?? el.querySelector<HTMLElement>('.cell'))?.focus()
+            }
+          }}
+        >
+          {tds({ ...create?.defaults, ...d.values }, draftCtx(d))}
+          {props.del && (
+            <TableCell className="row-actions">
+              <Delete label={t('ui.delete')} ask={false} onDelete={() => drafts.drop(d.id)} />
+            </TableCell>
+          )}
+        </TableRow>
+      ))
   return (
     <>
-      <div className="table-wrap">
-        <table className="rows">
-          <thead>
-            <tr>
-              {cols.map((c, i) => (
-                <th key={i} scope="col" className={c.num ? 'num' : undefined}>
-                  {c.hidden ? <span className="sr-only">{c.head}</span> : c.head}
-                </th>
-              ))}
-              {props.del && (
-                <th scope="col">
-                  <span className="sr-only">{t('ui.actions')}</span>
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {draftRows(true)}
-            {ordered.map((r) => (
-              <tr key={r.id} className={props.rowClass?.(r)} style={{ viewTransitionName: 'row-' + resource + '-' + r.id }}>
-                {tds(r, ctxOf(r))}
-                {props.del && (
-                  <td className="row-actions">
-                    <Delete
-                      label={t('ui.delete') + ': ' + props.del(r).name}
-                      onDelete={() => act(write('DELETE', '/' + resource + '/' + r.id))}
-                    />
-                  </td>
-                )}
-              </tr>
+      <Table className="rows">
+        <TableHeader>
+          <TableRow>
+            {cols.map((c, i) => (
+              <TableHead key={i} scope="col" className={c.num ? 'text-right' : undefined}>
+                {c.hidden ? <span className="sr-only">{c.head}</span> : c.head}
+              </TableHead>
             ))}
-            {draftRows(false)}
-          </tbody>
-        </table>
-      </div>
+            {props.del && (
+              <TableHead scope="col">
+                <span className="sr-only">{t('ui.actions')}</span>
+              </TableHead>
+            )}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {draftRows(true)}
+          {ordered.map((r) => (
+            <TableRow key={r.id} className={props.rowClass?.(r)} style={{ viewTransitionName: 'row-' + resource + '-' + r.id }}>
+              {tds(r, ctxOf(r))}
+              {props.del && (
+                <TableCell className="row-actions">
+                  <Delete label={t('ui.delete') + ': ' + props.del(r).name} {...props.del(r)} onDelete={() => act(write('DELETE', '/' + resource + '/' + r.id))} />
+                </TableCell>
+              )}
+            </TableRow>
+          ))}
+          {draftRows(false)}
+        </TableBody>
+      </Table>
       {drafts && props.addLabel && (
-        <button type="button" className="add-row" onClick={() => drafts.add()}>
-          <Icon name="plus" />
+        <Button type="button" variant="ghost" className="mt-1 w-full justify-start text-muted-foreground" onClick={() => drafts.add()}>
+          <Plus />
           {props.addLabel}
-        </button>
+        </Button>
       )}
     </>
   )
@@ -501,15 +592,20 @@ export function Rows(props: {
 export function PersonSelect({ value, people, onChange }: { value: string; people: string[]; onChange: (v: string | null) => void }) {
   const { t } = useTr()
   return (
-    <select className="tag" aria-label={t('balance.person')} value={value} onChange={(e) => onChange(e.currentTarget.value || null)}>
-      <option value="">—</option>
-      {people.map((p) => (
-        <option key={p} value={p}>
-          {p}
-        </option>
-      ))}
-      {value && !people.includes(value) && <option value={value}>{value}</option>}
-    </select>
+    <Select value={value || EMPTY} onValueChange={(v) => onChange(v === EMPTY ? null : v)}>
+      <SelectTrigger size="sm" aria-label={t('balance.person')}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={EMPTY}>—</SelectItem>
+        {people.map((p) => (
+          <SelectItem key={p} value={p}>
+            {p}
+          </SelectItem>
+        ))}
+        {value && !people.includes(value) && <SelectItem value={value}>{value}</SelectItem>}
+      </SelectContent>
+    </Select>
   )
 }
 
