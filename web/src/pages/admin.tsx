@@ -123,7 +123,7 @@ export function Admin() {
                         )}
                       </TableCell>
                       <TableCell>{u.locale}</TableCell>
-                      <TableCell>{u.id !== me?.id && <Delete label={t('ui.delete') + ': ' + u.username} onDelete={() => act(write('DELETE', '/admin/users/' + u.id))} />}</TableCell>
+                      <TableCell>{u.id !== me?.id && <Delete label={t('ui.delete') + ': ' + u.username} name={u.username} detail={t('admin.confirm_delete')} onDelete={() => act(write('DELETE', '/admin/users/' + u.id))} />}</TableCell>
                     </TableRow>
                   )
                 })}
@@ -272,7 +272,7 @@ function AIPane() {
                   <code>{a.model}</code>
                 </TableCell>
                 <TableCell className="dim">{a.key_set ? masked(a.key_hint) : '—'}</TableCell>
-                <TableCell>{!a.active && <Delete label={t('ui.delete') + ': ' + a.model} onDelete={() => change('DELETE', '/admin/ais/' + a.id)} />}</TableCell>
+                <TableCell>{!a.active && <Delete label={t('ui.delete') + ': ' + a.model} name={a.model} onDelete={() => change('DELETE', '/admin/ais/' + a.id)} />}</TableCell>
               </TableRow>
             ))}
           </TableBody>

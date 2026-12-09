@@ -57,7 +57,7 @@ export function Cards() {
             resource="cards"
             rows={cards}
             cols={cols}
-            del={(k) => ({ name: k.name })}
+            del={(k) => ({ name: k.name, detail: t('cards.confirm_delete') })}
             drafts={drafts}
             create={{ keys: ['name'] }}
             addLabel={t('cards.new_card')}
@@ -113,6 +113,7 @@ export function Card() {
             <span className="small-link">{facts.join(' · ')}</span>
             <Delete
               label={t('cards.delete_card')}
+              detail={t('cards.confirm_delete')}
               onDelete={() => act(write('DELETE', '/cards/' + id).then(() => navigate({ to: '/cards' })))}
             />
           </div>

@@ -93,7 +93,7 @@ export function Pots() {
                       {t('pots.take')}
                     </Button>
                   </form>
-                  <Delete label={t('ui.delete') + ': ' + p.name} onDelete={() => act(write('DELETE', '/pots/' + p.id))} />
+                  <Delete label={t('ui.delete') + ': ' + p.name} name={p.name} detail={t('pots.confirm_delete')} onDelete={() => act(write('DELETE', '/pots/' + p.id))} />
                 </div>
               </section>
             )
@@ -144,7 +144,7 @@ export function Pots() {
                     </RowHead>
                     <TableCell className="num">{m.amount < 0 ? '− ' + money(-m.amount) : '+ ' + money(m.amount)}</TableCell>
                     <TableCell className="row-actions">
-                      <Delete label={t('pots.undo_move') + ': ' + (m.pot ?? '') + ' ' + money(Math.abs(m.amount))} onDelete={() => act(write('DELETE', '/transactions/' + m.id))} />
+                      <Delete label={t('pots.undo_move') + ': ' + (m.pot ?? '') + ' ' + money(Math.abs(m.amount))} name={(m.pot ?? '') + ' ' + money(Math.abs(m.amount))} onDelete={() => act(write('DELETE', '/transactions/' + m.id))} />
                     </TableCell>
                   </TableRow>
                 ))}

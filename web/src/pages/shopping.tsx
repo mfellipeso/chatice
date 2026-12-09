@@ -141,6 +141,7 @@ export function ShoppingList() {
             </Button>
             <Delete
               label={t('shopping.delete_list')}
+              detail={t('shopping.confirm_delete_list')}
               onDelete={() => act(write('DELETE', '/shopping_lists/' + id).then(() => navigate({ to: '/shopping' })))}
             />
           </div>

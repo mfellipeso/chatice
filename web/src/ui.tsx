@@ -5,6 +5,17 @@ import { enUS, ptBR } from 'react-day-picker/locale'
 import { Fragment, useDeferredValue, useRef, useState, type ReactNode } from 'react'
 import { act, glide, patchRows, write, type Row } from './api'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from './components/ui/breadcrumb'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from './components/ui/alert-dialog'
 import { Button } from './components/ui/button'
 import { Calendar } from './components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover'
@@ -275,12 +286,35 @@ export function Check({ checked, label, onToggle }: { checked: boolean; label: s
   )
 }
 
-/** The trash button. */
-export function Delete({ label, onDelete }: { label: string; onDelete: () => void }) {
-  return (
-    <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" aria-label={label} title={label} onClick={onDelete}>
+/** The trash button. It asks first (detail: what else goes with it); ask={false} for an unsaved row. */
+export function Delete({ label, onDelete, name, detail, ask = true }: { label: string; onDelete: () => void; name?: string; detail?: string; ask?: boolean }) {
+  const { t } = useTr()
+  const button = (
+    <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" aria-label={label} title={label} onClick={ask ? undefined : onDelete}>
       <Trash2 />
     </Button>
+  )
+  if (!ask) return button
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>{button}</AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t('ui.confirm_delete')}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {name && <span className="block break-words text-foreground">{name}</span>}
+            {detail ?? t('ui.cannot_undo')}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t('ui.cancel')}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onDelete}>
+            <Trash2 />
+            {t('ui.delete')}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -449,7 +483,7 @@ export function Rows(props: {
   rows: Row[]
   cols: Col[]
   rowClass?: (r: Row) => string | undefined
-  del?: (r: Row) => { name: string }
+  del?: (r: Row) => { name: string; detail?: string }
   drafts?: Drafts
   /** New rows: fields they need before they are created, fixed and default values. */
   create?: { keys: string[]; extra?: Row; defaults?: Row }
@@ -507,7 +541,7 @@ export function Rows(props: {
           {tds({ ...create?.defaults, ...d.values }, draftCtx(d))}
           {props.del && (
             <TableCell className="row-actions">
-              <Delete label={t('ui.delete')} onDelete={() => drafts.drop(d.id)} />
+              <Delete label={t('ui.delete')} ask={false} onDelete={() => drafts.drop(d.id)} />
             </TableCell>
           )}
         </TableRow>
@@ -536,7 +570,7 @@ export function Rows(props: {
               {tds(r, ctxOf(r))}
               {props.del && (
                 <TableCell className="row-actions">
-                  <Delete label={t('ui.delete') + ': ' + props.del(r).name} onDelete={() => act(write('DELETE', '/' + resource + '/' + r.id))} />
+                  <Delete label={t('ui.delete') + ': ' + props.del(r).name} {...props.del(r)} onDelete={() => act(write('DELETE', '/' + resource + '/' + r.id))} />
                 </TableCell>
               )}
             </TableRow>
