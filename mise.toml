@@ -1,0 +1,30 @@
+[tools]
+go = "1.27.4"
+node = "24"
+
+[env]
+_.file = ".env"
+
+[tasks.dev]
+description = "Run the web, API, MCP and Telegram bot"
+run = "go run ./src/cmd/chatice"
+
+[tasks.test]
+description = "Run all tests"
+run = "go test ./..."
+
+[tasks.lint]
+description = "go vet and gofmt check"
+run = ["go vet ./...", "test -z \"$(gofmt -l src)\""]
+
+[tasks.chat]
+description = "Talk to the agent in the terminal, without Telegram"
+run = "go run ./src/cmd/chatice chat"
+
+[tasks.evals]
+description = "Run agent evals against the real model (costs API calls)"
+run = "go test ./src/internal/agent -run Evals -count=1 -v -evals"
+
+[tasks.migrate]
+description = "Database migrations: mise run migrate -- status|up|down"
+run = "go run ./src/cmd/chatice migrate"
