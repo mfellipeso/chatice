@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"chatice/src/internal/crypto"
 	"chatice/src/internal/domain"
@@ -15,8 +16,14 @@ import (
 // MaxCodeAttempts are the wrong tries before a code is void and a new one must be sent.
 const MaxCodeAttempts = 5
 
-// ErrCodeNotIssued: the contact is confirmed already, missing, or a code went out under a minute ago.
-var ErrCodeNotIssued = errors.New("no code issued")
+// MinPassword is the shortest password accepted.
+const MinPassword = 8
+
+var (
+	// ErrCodeNotIssued: the contact is confirmed already, missing, or a code went out under a minute ago.
+	ErrCodeNotIssued = errors.New("no code issued")
+	ErrShortPassword = fmt.Errorf("the password needs at least %d characters", MinPassword)
+)
 
 // Accounts is users, browser sessions and the phones that identify chat senders.
 type Accounts struct {
@@ -50,8 +57,8 @@ func (a *Accounts) CreateUser(ctx context.Context, u domain.NewUser) (domain.Use
 		return domain.User{}, err
 	}
 	u.DisplayName, u.Username = name, strings.TrimSpace(u.Username)
-	if u.Username == "" {
-		return domain.User{}, errors.New("the username is required")
+	if u.Username == "" || strings.Trim(u.Username, "abcdefghijklmnopqrstuvwxyz0123456789._-") != "" {
+		return domain.User{}, errors.New("the username takes lowercase letters, digits, dots, dashes and underscores")
 	}
 
 	return a.repo.CreateUser(ctx, u)
@@ -91,6 +98,10 @@ func (a *Accounts) SetPronouns(ctx context.Context, id int64, code string) error
 }
 
 func (a *Accounts) SetPassword(ctx context.Context, id int64, password string) error {
+	if utf8.RuneCountInString(password) < MinPassword {
+		return ErrShortPassword
+	}
+
 	return a.repo.SetPassword(ctx, id, crypto.HashPassword(password))
 }
 

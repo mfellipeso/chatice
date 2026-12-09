@@ -1,6 +1,6 @@
 // Command chatice runs the household finance app: web, API, MCP and the Telegram bot.
 //
-//	chatice                     serve everything
+//	chatice [serve]             serve the web app, API, MCP and the Telegram bot
 //	chatice chat <username>     talk to the agent from the terminal as that user
 //	chatice migrate [status|up|down]
 //	chatice sql < patch.sql     run SQL with seal(x) and mac(x)
@@ -12,23 +12,32 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"slices"
+	"syscall"
 	"time"
 
 	"chatice/src/internal/agent"
+	"chatice/src/internal/chat"
 	"chatice/src/internal/config"
 	"chatice/src/internal/crypto"
 	"chatice/src/internal/database"
 	"chatice/src/internal/domain"
+	"chatice/src/internal/handler"
 	"chatice/src/internal/logging"
 	"chatice/src/internal/repository"
 	"chatice/src/internal/service"
+	"chatice/src/internal/telegram"
+	"chatice/src/internal/web"
 )
 
 func main() {
-	if err := run(context.Background(), config.Load(), os.Args[1:]); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, config.Load(), os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -44,6 +53,8 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		command = args[0]
 	}
 	switch command {
+	case "", "serve":
+		return serve(ctx, cfg)
 	case "migrate":
 		return migrate(ctx, cfg.DBPath, args[1:])
 	case "sql":
@@ -53,7 +64,7 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 			return errors.New("usage: chatice chat <username>")
 		}
 
-		return chat(ctx, cfg, args[1])
+		return talk(ctx, cfg, args[1])
 	}
 
 	return fmt.Errorf("unknown command: %s", command)
@@ -109,8 +120,8 @@ func patch(path string, in io.Reader) error {
 	return err
 }
 
-// chat talks to the agent from the terminal as a household user, one message per line.
-func chat(ctx context.Context, cfg config.Config, username string) error {
+// talk talks to the agent from the terminal as a household user, one message per line.
+func talk(ctx context.Context, cfg config.Config, username string) error {
 	defer logging.Init(cfg.LogDir, cfg.Env).Close()
 	db, err := database.Open(ctx, cfg.DBPath)
 	if err != nil {
@@ -143,4 +154,40 @@ func chat(ctx context.Context, cfg config.Config, username string) error {
 
 func llm(cfg config.Config) agent.LLM {
 	return agent.LLM{BaseURL: cfg.OllamaBaseURL, APIKey: cfg.OllamaAPIKey, Model: cfg.OllamaModel, HTTP: &http.Client{Timeout: 5 * time.Minute}}
+}
+
+// serve runs the web app, API and MCP, and the Telegram bot when TELEGRAM_TOKEN is set,
+// until ctx ends.
+func serve(ctx context.Context, cfg config.Config) error {
+	defer logging.Init(cfg.LogDir, cfg.Env).Close()
+	db, err := database.Open(ctx, cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	accounts := service.NewAccounts(repository.NewAccounts(db))
+	tools := service.NewTools(service.NewHousehold(repository.NewHousehold(db)))
+	a := agent.New(tools, service.NewMemory(repository.NewMemory(db)), llm(cfg))
+	c := chat.New(a, accounts, cfg.AllowedChats)
+	if cfg.TelegramToken != "" {
+		bot := telegram.New(cfg.TelegramToken, c, accounts, cfg.DefaultLocale)
+		c.Register(domain.Telegram, bot)
+		go bot.Run(ctx)
+	}
+	srv := &http.Server{Addr: cfg.Bind, ReadHeaderTimeout: 10 * time.Second, Handler: handler.New(handler.Deps{
+		Accounts: accounts, OAuth: service.NewOAuth(repository.NewOAuth(db)), Tools: tools, Chat: c,
+		AdminPassword: cfg.AdminPassword, PublicURL: cfg.PublicURL, App: web.Dist(),
+	})}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		srv.Shutdown(shutdown)
+	}()
+	slog.InfoContext(ctx, "listening", "bind", cfg.Bind, "public_url", cfg.PublicURL, "telegram", cfg.TelegramToken != "")
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+
+	return nil
 }

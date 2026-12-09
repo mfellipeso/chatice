@@ -100,7 +100,7 @@ func wrongCode(code string) string {
 func TestUsernamesAreUniqueAndNamesRequired(t *testing.T) {
 	k := newAccounts(t)
 	k.user("ana", "Ana")
-	if _, err := k.CreateUser(k.ctx, domain.NewUser{Username: "ana", DisplayName: "Ana", Locale: "pt-BR"}); err == nil {
+	if _, err := k.CreateUser(k.ctx, domain.NewUser{Username: "ana", DisplayName: "Ana", Locale: "pt-BR"}); !errors.Is(err, domain.ErrTaken) {
 		t.Fatal("duplicate username")
 	}
 	if _, err := k.CreateUser(k.ctx, domain.NewUser{Username: "bob", DisplayName: " ", Locale: "pt-BR"}); err == nil {
@@ -109,6 +109,11 @@ func TestUsernamesAreUniqueAndNamesRequired(t *testing.T) {
 	if _, err := k.CreateUser(k.ctx, domain.NewUser{Username: "bob", DisplayName: "Bob", Locale: "fr"}); err == nil {
 		t.Fatal("unsupported locale")
 	}
+	for _, bad := range []string{"Bob", "bob smith", "bób"} {
+		if _, err := k.CreateUser(k.ctx, domain.NewUser{Username: bad, DisplayName: "Bob", Locale: "en"}); err == nil {
+			t.Error("username accepted:", bad)
+		}
+	}
 }
 
 func TestPasswordsAuthenticateAndProfilesUpdate(t *testing.T) {
@@ -116,6 +121,9 @@ func TestPasswordsAuthenticateAndProfilesUpdate(t *testing.T) {
 	ana := k.user("ana", "Ana")
 	if _, err := k.Authenticate(k.ctx, "ana", "secret"); !errors.Is(err, domain.ErrBadCredentials) {
 		t.Fatalf("a user without a password cannot log in: %v", err)
+	}
+	if err := k.SetPassword(k.ctx, ana.ID, "short"); !errors.Is(err, service.ErrShortPassword) {
+		t.Fatal(err)
 	}
 	if err := k.SetPassword(k.ctx, ana.ID, "s3cret-pass"); err != nil {
 		t.Fatal(err)

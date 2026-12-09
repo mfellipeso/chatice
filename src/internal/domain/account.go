@@ -8,6 +8,9 @@ import (
 var (
 	ErrNotFound       = errors.New("not found")
 	ErrBadCredentials = errors.New("wrong username or password")
+	ErrTaken          = errors.New("the username is taken")
+	// ErrNotEnough: taking out more than a piggy bank holds.
+	ErrNotEnough = errors.New("not enough saved")
 )
 
 // User is a household member: the same identity on the web, MCP and the chat channels.

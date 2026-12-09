@@ -282,7 +282,7 @@ func (h *Household) Get(ctx context.Context, r *Resource, id int64) (domain.Row,
 		return nil, err
 	}
 	if len(found) == 0 {
-		return nil, fmt.Errorf("%s %d not found", r.Table, id)
+		return nil, fmt.Errorf("%s %d %w", r.Table, id, domain.ErrNotFound)
 	}
 
 	return found[0], nil
@@ -367,7 +367,7 @@ func affected(result sql.Result, err error, r *Resource, id int64) error {
 		return err
 	}
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
-		return fmt.Errorf("%s %d not found", r.Table, id)
+		return fmt.Errorf("%s %d %w", r.Table, id, domain.ErrNotFound)
 	}
 
 	return nil

@@ -227,7 +227,7 @@ func (h *Household) MovePot(ctx context.Context, m domain.PotMove) (domain.Row, 
 	balance := domain.Cents(pot["balance"].(float64))
 	name, _ := pot["name"].(string)
 	if balance+amount < 0 {
-		return nil, fmt.Errorf("only %.2f saved in %s", domain.BRL(balance), name)
+		return nil, fmt.Errorf("only %.2f saved in %s: %w", domain.BRL(balance), name, domain.ErrNotEnough)
 	}
 	description := name
 	if m.Description != nil {

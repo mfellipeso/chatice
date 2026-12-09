@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -38,6 +39,9 @@ Changing data:
 - To change or delete something (expenses_update, expenses_delete, shopping_items_update, shopping_items_delete, shopping_lists_update, shopping_lists_delete), list first to find its id. Never guess ids.
 - Store names and descriptions exactly as the user wrote them; never translate data.
 - Never invent numbers, items or ids: read them with the tools.`
+
+// ErrUnknownTool: no tool has that name.
+var ErrUnknownTool = errors.New("unknown tool")
 
 // Spec is one tool: its name, what it does and the JSON schema of its input.
 type Spec struct {
@@ -196,5 +200,5 @@ func (t *Tools) dispatch(ctx context.Context, name string, input json.RawMessage
 		return s.run(ctx, input)
 	}
 
-	return nil, fmt.Errorf("unknown tool: %s", name)
+	return nil, fmt.Errorf("%w: %s", ErrUnknownTool, name)
 }

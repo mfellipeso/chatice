@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ncruces/go-sqlite3"
+
 	"chatice/src/internal/domain"
 )
 
@@ -30,6 +32,9 @@ func scanUser(row interface{ Scan(...any) error }, extra ...any) (domain.User, e
 
 func (a *Accounts) CreateUser(ctx context.Context, u domain.NewUser) (domain.User, error) {
 	result, err := a.db.ExecContext(ctx, "INSERT INTO users (username, display_name, locale) VALUES (?, ?, ?)", u.Username, u.DisplayName, u.Locale)
+	if errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) {
+		return domain.User{}, domain.ErrTaken
+	}
 	if err != nil {
 		return domain.User{}, err
 	}
