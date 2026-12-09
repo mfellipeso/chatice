@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -22,7 +23,9 @@ const fallback = "Sorry, I could not finish that. Could you rephrase?"
 type Agent struct {
 	tools  *service.Tools
 	memory *service.Memory
-	llm    LLM
+	// model is swapped when the admin sets another AI.
+	model   Model
+	modelMu sync.RWMutex
 	// MaxSteps are the tool-calling rounds per message.
 	MaxSteps int
 	// MaxHistory are the stored turns per chat that trigger compaction.
@@ -33,8 +36,26 @@ type Agent struct {
 	mu sync.Mutex
 }
 
-func New(tools *service.Tools, memory *service.Memory, llm LLM) *Agent {
-	return &Agent{tools: tools, memory: memory, llm: llm, MaxSteps: 6, MaxHistory: 40, Keep: 10}
+// New is the agent talking to m; nil until an AI is set (turns fail with ErrNoModel).
+func New(tools *service.Tools, memory *service.Memory, m Model) *Agent {
+	return &Agent{tools: tools, memory: memory, model: m, MaxSteps: 6, MaxHistory: 40, Keep: 10}
+}
+
+// ErrNoModel: the admin has not set an AI yet.
+var ErrNoModel = errors.New("no AI is set: the admin sets one in /admin")
+
+// Use makes the agent talk to m from the next round on.
+func (a *Agent) Use(m Model) {
+	a.modelMu.Lock()
+	defer a.modelMu.Unlock()
+	a.model = m
+}
+
+func (a *Agent) current() Model {
+	a.modelMu.RLock()
+	defer a.modelMu.RUnlock()
+
+	return a.model
 }
 
 // Request is one message to answer. Chat is the conversation's id on its channel.
@@ -236,15 +257,19 @@ func (a *Agent) compact(ctx context.Context, chat string, sc scopes, previous st
 
 // chat is one timed LLM round.
 func (a *Agent) chat(ctx context.Context, messages []Message, tools []Tool) (Message, error) {
+	m := a.current()
+	if m == nil {
+		return Message{}, ErrNoModel
+	}
 	start := time.Now()
-	reply, err := a.llm.Chat(ctx, messages, tools)
+	reply, err := m.Chat(ctx, messages, tools)
 	ms := time.Since(start).Milliseconds()
 	if err != nil {
-		slog.WarnContext(ctx, "llm round failed", "model", a.llm.Model, "ms", ms, "error", err.Error())
+		slog.WarnContext(ctx, "llm round failed", "model", m.Name(), "ms", ms, "error", err.Error())
 
 		return reply, err
 	}
-	slog.InfoContext(ctx, "llm round", "model", a.llm.Model, "ms", ms, "messages", len(messages), "tool_calls", len(reply.ToolCalls))
+	slog.InfoContext(ctx, "llm round", "model", m.Name(), "ms", ms, "messages", len(messages), "tool_calls", len(reply.ToolCalls))
 
 	return reply, nil
 }

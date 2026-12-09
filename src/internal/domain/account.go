@@ -21,12 +21,16 @@ type User struct {
 	DisplayName string  `json:"display_name"`
 	Locale      string  `json:"locale"`
 	Pronouns    *string `json:"pronouns"`
+	// Admin manages the members and the app's settings.
+	Admin bool `json:"admin"`
 }
 
 type NewUser struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
 	Locale      string `json:"locale"`
+	// Pronouns are one of Pronouns, or blank.
+	Pronouns string `json:"pronouns"`
 }
 
 // Pronouns are the codes a user may pick; labelled in the locales as pronouns.<code>.
@@ -34,12 +38,6 @@ var Pronouns = []string{"he", "she", "they", "any"}
 
 // Locales the app speaks.
 var Locales = []string{"en", "pt-BR"}
-
-// Subject is who a browser session belongs to: the admin or a user.
-type Subject struct {
-	Admin  bool
-	UserID int64
-}
 
 // Chat channels a user can link a phone to. A new channel (e.g. WhatsApp) is one more name.
 const Telegram = "telegram"

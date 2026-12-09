@@ -5,16 +5,18 @@ import (
 	"flag"
 	"fmt"
 	"math"
-	"net/http"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"chatice/src/internal/config"
+	"chatice/src/internal/crypto"
+	"chatice/src/internal/database"
 	"chatice/src/internal/domain"
+	"chatice/src/internal/repository"
+	"chatice/src/internal/service"
 )
 
 // Evals check, against the real model, that the agent picks the right tools with the right
@@ -151,12 +153,34 @@ func evalAgent(t *testing.T) *Agent {
 	if !*evals {
 		t.Skip("calls the real model; run with -evals (mise run evals)")
 	}
-	cfg := config.Load()
 	a := newAgent(t, "")
-	a.llm = LLM{BaseURL: cfg.OllamaBaseURL, APIKey: cfg.OllamaAPIKey, Model: cfg.OllamaModel, HTTP: &http.Client{Timeout: 5 * time.Minute}}
+	a.Use(configuredModel(t))
 	a.MaxSteps = 6
 
 	return a
+}
+
+// configuredModel is the AI the admin set in the database at DB_PATH (read, never migrated).
+func configuredModel(t *testing.T) Model {
+	t.Helper()
+	cfg := config.Load()
+	db, err := database.Connect(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	crypto.SetKey(cfg.DBKey) // the eval database is fresh, so it takes any key
+	ais, err := service.NewSettings(repository.NewSettings(db)).AIs(ctx)
+	ai, ok := ais.Current()
+	if err != nil || !ok {
+		t.Fatalf("add an AI in /admin first (%s): %v", cfg.DBPath, err)
+	}
+	m, err := Connect(ai)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return m
 }
 
 func seed(t *testing.T, a *Agent, tool, args string) {

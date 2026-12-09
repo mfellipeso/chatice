@@ -1,6 +1,6 @@
 import { createRootRoute, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router'
-import { queryClient, sessionQuery } from './api'
-import { Admin, AdminLogin } from './pages/admin'
+import { queryClient, sessionQuery, setupQuery } from './api'
+import { Admin, Setup } from './pages/admin'
 import { Balance } from './pages/balance'
 import { Card, Cards } from './pages/cards'
 import { Consent } from './pages/consent'
@@ -16,6 +16,11 @@ import { Shell } from './shell'
 import { filters } from './ui'
 
 const root = createRootRoute({
+  // A fresh app goes straight to making its admin.
+  beforeLoad: async ({ location }) => {
+    const { needed } = await queryClient.ensureQueryData(setupQuery)
+    if (needed && location.pathname !== '/admin/setup') throw redirect({ to: '/admin/setup' })
+  },
   component: Shell,
   errorComponent: ({ error }) => (
     <p className="error" role="alert">
@@ -39,13 +44,14 @@ const user = createRoute({
   component: Outlet,
 })
 
-/** The admin area: the admin's session. */
+/** The admin area: a signed-in admin. */
 const admin = createRoute({
   getParentRoute: () => root,
   id: 'admin',
   beforeLoad: async () => {
     const s = await queryClient.ensureQueryData(sessionQuery)
-    if (!s?.admin) throw redirect({ to: '/admin/login' })
+    if (!s) throw redirect({ to: '/login', search: { next: here() } })
+    if (!s.user.admin) throw redirect({ to: '/' })
   },
   component: Outlet,
 })
@@ -69,7 +75,14 @@ const routeTree = root.addChildren([
     page('/oauth/authorize', Consent),
   ]),
   admin.addChildren([createRoute({ getParentRoute: () => admin, path: '/admin', component: Admin })]),
-  createRoute({ getParentRoute: () => root, path: '/admin/login', component: AdminLogin }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/admin/setup',
+    beforeLoad: async () => {
+      if (!(await queryClient.ensureQueryData(setupQuery)).needed) throw redirect({ to: '/admin' })
+    },
+    component: Setup,
+  }),
   createRoute({
     getParentRoute: () => root,
     path: '/login',

@@ -23,6 +23,8 @@ var (
 	// ErrCodeNotIssued: the contact is confirmed already, missing, or a code went out under a minute ago.
 	ErrCodeNotIssued = errors.New("no code issued")
 	ErrShortPassword = fmt.Errorf("the password needs at least %d characters", MinPassword)
+	// ErrSetupDone: the app has its admin already.
+	ErrSetupDone = errors.New("the app is set up already")
 )
 
 // Accounts is users, browser sessions and the phones that identify chat senders.
@@ -48,20 +50,64 @@ func validLocale(locale string) error {
 	return nil
 }
 
-func (a *Accounts) CreateUser(ctx context.Context, u domain.NewUser) (domain.User, error) {
+func validNewUser(u domain.NewUser) (domain.NewUser, error) {
 	name, err := validName(u.DisplayName)
 	if err != nil {
-		return domain.User{}, err
+		return u, err
 	}
 	if err := validLocale(u.Locale); err != nil {
-		return domain.User{}, err
+		return u, err
+	}
+	if u.Pronouns = strings.TrimSpace(u.Pronouns); u.Pronouns != "" && !slices.Contains(domain.Pronouns, u.Pronouns) {
+		return u, fmt.Errorf("unknown pronouns: %s", u.Pronouns)
 	}
 	u.DisplayName, u.Username = name, strings.TrimSpace(u.Username)
 	if u.Username == "" || strings.Trim(u.Username, "abcdefghijklmnopqrstuvwxyz0123456789._-") != "" {
-		return domain.User{}, errors.New("the username takes lowercase letters, digits, dots, dashes and underscores")
+		return u, errors.New("the username takes lowercase letters, digits, dots, dashes and underscores")
+	}
+
+	return u, nil
+}
+
+func validPassword(password string) error {
+	if utf8.RuneCountInString(password) < MinPassword {
+		return ErrShortPassword
+	}
+
+	return nil
+}
+
+func (a *Accounts) CreateUser(ctx context.Context, u domain.NewUser) (domain.User, error) {
+	u, err := validNewUser(u)
+	if err != nil {
+		return domain.User{}, err
 	}
 
 	return a.repo.CreateUser(ctx, u)
+}
+
+// NeedsSetup: no admin yet, so the first visit makes one.
+func (a *Accounts) NeedsSetup(ctx context.Context) (bool, error) {
+	ok, err := a.repo.HasAdmin(ctx)
+
+	return !ok, err
+}
+
+// Setup makes the first admin with its password; ErrSetupDone once there is one.
+func (a *Accounts) Setup(ctx context.Context, u domain.NewUser, password string) (domain.User, error) {
+	u, err := validNewUser(u)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if err := validPassword(password); err != nil {
+		return domain.User{}, err
+	}
+	admin, err := a.repo.CreateFirstAdmin(ctx, u, crypto.HashPassword(password))
+	if errors.Is(err, domain.ErrNotFound) {
+		return admin, ErrSetupDone
+	}
+
+	return admin, err
 }
 
 func (a *Accounts) User(ctx context.Context, id int64) (domain.User, error) {
@@ -98,8 +144,8 @@ func (a *Accounts) SetPronouns(ctx context.Context, id int64, code string) error
 }
 
 func (a *Accounts) SetPassword(ctx context.Context, id int64, password string) error {
-	if utf8.RuneCountInString(password) < MinPassword {
-		return ErrShortPassword
+	if err := validPassword(password); err != nil {
+		return err
 	}
 
 	return a.repo.SetPassword(ctx, id, crypto.HashPassword(password))
@@ -139,17 +185,13 @@ func (a *Accounts) DeleteUser(ctx context.Context, id int64) error {
 }
 
 // StartSession opens a session for hours and returns the opaque token for the cookie.
-func (a *Accounts) StartSession(ctx context.Context, s domain.Subject, hours int) (string, error) {
+func (a *Accounts) StartSession(ctx context.Context, userID int64, hours int) (string, error) {
 	token := crypto.RandomToken()
 
-	return token, a.repo.CreateSession(ctx, crypto.SHA256Hex(token), s, hours)
+	return token, a.repo.CreateSession(ctx, crypto.SHA256Hex(token), userID, hours)
 }
 
-func (a *Accounts) Session(ctx context.Context, token string) (domain.Subject, error) {
-	return a.repo.Session(ctx, crypto.SHA256Hex(token))
-}
-
-// SessionUser is the user of a live user session; ErrNotFound for the admin's or a dead one.
+// SessionUser is the user of a live session; ErrNotFound for a dead one.
 func (a *Accounts) SessionUser(ctx context.Context, token string) (domain.User, error) {
 	return a.repo.SessionUser(ctx, crypto.SHA256Hex(token))
 }

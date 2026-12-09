@@ -4,6 +4,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"chatice/src/internal/chat"
-	"chatice/src/internal/crypto"
 	"chatice/src/internal/domain"
 	"chatice/src/internal/service"
 )
@@ -24,8 +24,14 @@ type Deps struct {
 	OAuth    *service.OAuth
 	Tools    *service.Tools
 	Chat     *chat.Service
-	// AdminPassword enables the admin area; blank disables it.
-	AdminPassword string
+	Settings *service.Settings
+	// CheckAI asks an AI a short question, so a wrong key or model shows before it is kept.
+	CheckAI func(ctx context.Context, ai domain.AI) error
+	// UseAI switches the agent to an AI.
+	UseAI func(ai domain.AI) error
+	// UseTelegram checks a bot token and runs the bot with it (blank stops it); it returns the
+	// bot's username.
+	UseTelegram func(ctx context.Context, token string) (string, error)
 	// PublicURL is the base URL people use: OAuth issuer, MCP resource, cookie security.
 	PublicURL string
 	// App is the built browser app.
@@ -34,16 +40,12 @@ type Deps struct {
 
 type server struct {
 	Deps
-	adminHash string
-	secure    bool
+	secure bool
 }
 
 // New is every route behind cross-origin protection and request logging.
 func New(d Deps) http.Handler {
 	s := &server{Deps: d, secure: secureURL(d.PublicURL)}
-	if d.AdminPassword != "" {
-		s.adminHash = crypto.HashPassword(d.AdminPassword)
-	}
 	mux := http.NewServeMux()
 	s.sessionRoutes(mux)
 	s.profileRoutes(mux)

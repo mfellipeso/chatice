@@ -24,7 +24,7 @@ export function Shell() {
         </Link>
         <span className="crumb">{t('app.tagline')}</span>
         <nav className="links" aria-label={t('app.title')}>
-          {session?.user ? <UserNav /> : session?.admin ? <AdminNav /> : null}
+          {session && <UserNav admin={session.user.admin} />}
         </nav>
         <div className="controls">
           <Languages />
@@ -49,18 +49,14 @@ export function Shell() {
   )
 }
 
-function useLogout(to: '/login' | '/admin/login') {
+function UserNav({ admin }: { admin: boolean }) {
+  const { t } = useTr()
   const navigate = useNavigate()
-  return async () => {
+  const logout = async () => {
     await api('/logout', { method: 'POST' })
     queryClient.clear()
-    await navigate({ to })
+    await navigate({ to: '/login' })
   }
-}
-
-function UserNav() {
-  const { t } = useTr()
-  const logout = useLogout('/login')
   // A link in the "more" menu closes it.
   const close = (e: React.MouseEvent) => (e.currentTarget.closest('[popover]') as HTMLElement | null)?.hidePopover()
   return (
@@ -72,6 +68,7 @@ function UserNav() {
       <Link to="/shopping">{t('nav.shopping')}</Link>
       <Link to="/cards">{t('nav.cards')}</Link>
       <Link to="/pots">{t('nav.pots')}</Link>
+      {admin && <Link to="/admin">{t('nav.admin')}</Link>}
       <button type="button" className="linkish more-btn" popoverTarget="more-menu">
         {t('nav.more')} <Icon name="down" />
       </button>
@@ -94,19 +91,6 @@ function UserNav() {
           </button>
         </form>
       </div>
-    </>
-  )
-}
-
-function AdminNav() {
-  const { t } = useTr()
-  const logout = useLogout('/admin/login')
-  return (
-    <>
-      <Link to="/admin">{t('nav.admin')}</Link>
-      <button type="button" className="linkish" onClick={logout}>
-        {t('nav.logout')}
-      </button>
     </>
   )
 }

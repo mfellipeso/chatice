@@ -72,7 +72,7 @@ func newAgent(t *testing.T, url string) *Agent {
 	}
 	t.Cleanup(func() { db.Close() })
 	tools := service.NewTools(service.NewHousehold(repository.NewHousehold(db)))
-	a := New(tools, service.NewMemory(repository.NewMemory(db)), LLM{BaseURL: url, APIKey: "k", Model: "m"})
+	a := New(tools, service.NewMemory(repository.NewMemory(db)), Ollama{BaseURL: url, APIKey: "k", Model: "m"})
 	a.MaxSteps = 4
 
 	return a

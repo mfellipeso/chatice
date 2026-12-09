@@ -161,3 +161,34 @@ func TestCodesNeedARunningChannelAndASharedPhone(t *testing.T) {
 		t.Fatal("one code a minute", err)
 	}
 }
+
+type noAI struct{}
+
+func (noAI) Handle(context.Context, agent.Request) (agent.Turn, error) {
+	return agent.Turn{}, agent.ErrNoModel
+}
+
+func TestWithoutAnAIMembersGetAFixedReply(t *testing.T) {
+	s, accounts, _, ana := household(t)
+	verify(t, s, accounts, ana)
+	s = chat.New(noAI{}, accounts, nil)
+	reply, ok := s.Respond(ctx, domain.Telegram, chat.Message{Chat: "7", From: "7", Text: "hi"})
+	if !ok || reply.Text == "" || reply.Unregistered {
+		t.Fatal(reply, ok)
+	}
+}
+
+func TestAChannelCanBeRegisteredAndRemoved(t *testing.T) {
+	s, _, _, ana := household(t)
+	s.Register(domain.Telegram, &outbox{})
+	if !s.On(domain.Telegram) {
+		t.Fatal("on")
+	}
+	s.Register(domain.Telegram, nil)
+	if s.On(domain.Telegram) {
+		t.Fatal("a nil sender turns the channel off")
+	}
+	if err := s.SendCode(ctx, ana, domain.Telegram); !errors.Is(err, chat.ErrChannelOff) {
+		t.Fatal(err)
+	}
+}

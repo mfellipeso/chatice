@@ -1,4 +1,5 @@
-// Command chatice runs the household finance app: web, API, MCP and the Telegram bot.
+// Command chatice runs the household finance app: web, API, MCP and the Telegram bot. The AI and
+// the bot token are set by the admin in the app (sealed in the database), not in the environment.
 //
 //	chatice [serve]             serve the web app, API, MCP and the Telegram bot
 //	chatice chat <username>     talk to the agent from the terminal as that user
@@ -137,7 +138,11 @@ func talk(ctx context.Context, cfg config.Config, username string) error {
 		return fmt.Errorf("no user named %s", username)
 	}
 	household := service.NewHousehold(repository.NewHousehold(db))
-	a := agent.New(service.NewTools(household), service.NewMemory(repository.NewMemory(db)), llm(cfg))
+	a := agent.New(service.NewTools(household), service.NewMemory(repository.NewMemory(db)), nil)
+	settings := service.NewSettings(repository.NewSettings(db))
+	if err := useSavedAI(ctx, settings, a); err != nil {
+		return err
+	}
 	lines := bufio.NewScanner(os.Stdin)
 	for lines.Scan() {
 		turn, err := a.Handle(ctx, agent.Request{Chat: "cli", Sender: users[i], Text: lines.Text()})
@@ -152,11 +157,26 @@ func talk(ctx context.Context, cfg config.Config, username string) error {
 	return lines.Err()
 }
 
-func llm(cfg config.Config) agent.LLM {
-	return agent.LLM{BaseURL: cfg.OllamaBaseURL, APIKey: cfg.OllamaAPIKey, Model: cfg.OllamaModel, HTTP: &http.Client{Timeout: 5 * time.Minute}}
+// useSavedAI points the agent at the AI the admin set, if any.
+func useSavedAI(ctx context.Context, settings *service.Settings, a *agent.Agent) error {
+	ais, err := settings.AIs(ctx)
+	if err != nil {
+		return err
+	}
+	ai, ok := ais.Current()
+	if !ok {
+		return nil
+	}
+	m, err := agent.Connect(ai)
+	if err != nil {
+		return err
+	}
+	a.Use(m)
+
+	return nil
 }
 
-// serve runs the web app, API and MCP, and the Telegram bot when TELEGRAM_TOKEN is set,
+// serve runs the web app, API and MCP, and the Telegram bot once the admin set its token,
 // until ctx ends.
 func serve(ctx context.Context, cfg config.Config) error {
 	defer logging.Init(cfg.LogDir, cfg.Env).Close()
@@ -166,17 +186,40 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	defer db.Close()
 	accounts := service.NewAccounts(repository.NewAccounts(db))
+	settings := service.NewSettings(repository.NewSettings(db))
 	tools := service.NewTools(service.NewHousehold(repository.NewHousehold(db)))
-	a := agent.New(tools, service.NewMemory(repository.NewMemory(db)), llm(cfg))
+	a := agent.New(tools, service.NewMemory(repository.NewMemory(db)), nil)
+	if err := useSavedAI(ctx, settings, a); err != nil {
+		slog.ErrorContext(ctx, "saved AI unusable", "error", err.Error())
+	}
 	c := chat.New(a, accounts, cfg.AllowedChats)
-	if cfg.TelegramToken != "" {
-		bot := telegram.New(cfg.TelegramToken, c, accounts, cfg.DefaultLocale)
-		c.Register(domain.Telegram, bot)
-		go bot.Run(ctx)
+	bot := telegram.NewChannel(ctx, c, accounts, cfg.DefaultLocale)
+	saved, err := settings.Telegram(ctx)
+	if err != nil {
+		return err
+	}
+	if !saved.Off {
+		bot.Start(saved.Token)
+	}
+	checkAI := func(ctx context.Context, ai domain.AI) error {
+		m, err := agent.Connect(ai)
+		if err != nil {
+			return err
+		}
+
+		return agent.Check(ctx, m)
+	}
+	useAI := func(ai domain.AI) error {
+		m, err := agent.Connect(ai)
+		if err == nil {
+			a.Use(m)
+		}
+
+		return err
 	}
 	srv := &http.Server{Addr: cfg.Bind, ReadHeaderTimeout: 10 * time.Second, Handler: handler.New(handler.Deps{
-		Accounts: accounts, OAuth: service.NewOAuth(repository.NewOAuth(db)), Tools: tools, Chat: c,
-		AdminPassword: cfg.AdminPassword, PublicURL: cfg.PublicURL, App: web.Dist(),
+		Accounts: accounts, OAuth: service.NewOAuth(repository.NewOAuth(db)), Tools: tools, Chat: c, Settings: settings,
+		CheckAI: checkAI, UseAI: useAI, UseTelegram: bot.Use, PublicURL: cfg.PublicURL, App: web.Dist(),
 	})}
 	go func() {
 		<-ctx.Done()
@@ -184,7 +227,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		defer cancel()
 		srv.Shutdown(shutdown)
 	}()
-	slog.InfoContext(ctx, "listening", "bind", cfg.Bind, "public_url", cfg.PublicURL, "telegram", cfg.TelegramToken != "")
+	slog.InfoContext(ctx, "listening", "bind", cfg.Bind, "public_url", cfg.PublicURL, "telegram", saved.Token != "" && !saved.Off)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

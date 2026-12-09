@@ -6,14 +6,10 @@ import (
 	"net/http"
 	"strings"
 
-	"chatice/src/internal/crypto"
 	"chatice/src/internal/domain"
 )
 
-const (
-	userSessionHours  = 24 * 30
-	adminSessionHours = 12
-)
+const sessionHours = 24 * 30
 
 // cookieName uses the __Host- prefix (Secure, Path=/, no Domain, enforced by browsers) when
 // the site is secure.
@@ -86,35 +82,21 @@ func (s *server) sessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/logout", s.logout)
 }
 
-// session says who is signed in: {"user": ...} or {"admin": true}.
+// session says who is signed in: {"user": ...}.
 func (s *server) session(w http.ResponseWriter, r *http.Request) {
-	subject, err := s.Accounts.Session(r.Context(), s.token(r))
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		fail(w, http.StatusUnauthorized, "sign in first")
-	case err != nil:
-		internal(w, r, err)
-	case subject.Admin:
-		writeJSON(w, http.StatusOK, map[string]bool{"admin": true})
-	default:
-		u, err := s.Accounts.User(r.Context(), subject.UserID)
-		if err != nil {
-			internal(w, r, err)
-
-			return
-		}
+	if u, ok := s.signedIn(w, r); ok {
 		writeJSON(w, http.StatusOK, map[string]domain.User{"user": u})
 	}
 }
 
-func (s *server) startSession(w http.ResponseWriter, r *http.Request, subject domain.Subject, hours int) bool {
-	token, err := s.Accounts.StartSession(r.Context(), subject, hours)
+func (s *server) startSession(w http.ResponseWriter, r *http.Request, userID int64) bool {
+	token, err := s.Accounts.StartSession(r.Context(), userID, sessionHours)
 	if err != nil {
 		internal(w, r, err)
 
 		return false
 	}
-	s.setCookie(w, token, hours)
+	s.setCookie(w, token, sessionHours)
 
 	return true
 }
@@ -136,13 +118,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	if s.startSession(w, r, domain.Subject{UserID: u.ID}, userSessionHours) {
+	if s.startSession(w, r, u.ID) {
 		slog.InfoContext(r.Context(), "login", "user", u.ID)
 		writeJSON(w, http.StatusOK, map[string]domain.User{"user": u})
 	}
 }
 
-// logout ends the session, a user's or the admin's.
+// logout ends the session.
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	if token := s.token(r); token != "" {
 		if err := s.Accounts.EndSession(r.Context(), token); err != nil {
@@ -153,16 +135,4 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setCookie(w, "", -1)
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// isAdmin: the session cookie is the admin's.
-func (s *server) isAdmin(r *http.Request) bool {
-	subject, err := s.Accounts.Session(r.Context(), s.token(r))
-
-	return err == nil && subject.Admin
-}
-
-// verifyAdmin checks the admin password at the cost of a user login.
-func (s *server) verifyAdmin(password string) bool {
-	return s.adminHash != "" && crypto.VerifyPassword(password, s.adminHash)
 }

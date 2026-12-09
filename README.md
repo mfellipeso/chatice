@@ -26,23 +26,15 @@ mise run test           # all tests
 
 ## Configuration
 
-Set in `.env` (git-ignored, loaded by mise).
+Copy `.env.example` to `.env` (git-ignored, loaded by mise) and set `DB_KEY`; the file explains each variable.
 
-| Variable | Default | |
-|---|---|---|
-| `DB_KEY` | — | Required. Derives the keys of the encrypted fields. Losing it loses them; back it up apart from the database. |
-| `DB_PATH` | `chatice.db` | SQLite file. |
-| `BIND` | `127.0.0.1:3000` | HTTP listen address. |
-| `PUBLIC_URL` | `http://localhost:3000` | URL people use: OAuth issuer, MCP resource, `__Host-` cookie when https. |
-| `ADMIN_PASSWORD` | — | Enables `/admin`, where users are registered. |
-| `TELEGRAM_BOT_TOKEN` | — | From @BotFather; blank disables Telegram. |
-| `ALLOWED_CHATS` | — | Comma-separated group chat ids the bot answers in (the log prints unknown ones). |
-| `OLLAMA_BASE_URL` | `https://ollama.com` | Ollama or Ollama Cloud. |
-| `OLLAMA_API_KEY` | — | |
-| `OLLAMA_MODEL` | `deepseek-v4.1-flash:1017` | Needs tool calling (and vision for receipt photos). |
-| `DEFAULT_LOCALE` | `pt-BR` | Language for people the bot does not know. |
-| `LOG_DIR` | `logs` | Daily JSON log files. |
-| `APP_ENV` | `dev` | Goes into every log line. |
+On the first visit the app asks for the admin account. The admin then, in `/admin`:
+
+- registers the household members;
+- picks the AI (Ollama for now), its model and API key, checked with a short question before it is kept;
+- pastes the Telegram bot token from @BotFather, checked with Telegram before the bot starts.
+
+The API key and the bot token are stored encrypted in the database and never shown again.
 
 Telegram in a group: turn privacy mode off (`/setprivacy`) and add the group id to `ALLOWED_CHATS`.
 Each person confirms their phone on `/profile` (share the contact with the bot, then type the code).
