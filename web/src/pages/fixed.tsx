@@ -27,7 +27,7 @@ export function Fixed() {
   ]
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs current={t('fixed.title')} />
           <h1 className="display">{t('fixed.title')}</h1>

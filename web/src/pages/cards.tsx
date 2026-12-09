@@ -103,7 +103,7 @@ export function Card() {
   ].filter(Boolean)
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs parent={<Link to="/cards">{t('cards.title')}</Link>} current={card.last4 ? '•••• ' + card.last4 : card.name} />
           <h1 className="display">

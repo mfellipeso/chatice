@@ -171,8 +171,6 @@ a[data-slot] { color: inherit; text-decoration: none; }
 .lang a[aria-current="true"] { color: var(--ink); border-bottom-color: var(--brand); font-weight: 600; }
 
 
-/* Show the action for the scheme being rendered: moon on light, sun on dark. */
-
 /* ---------- hero ---------- */
 
 .hero {
@@ -306,16 +304,11 @@ a.stat:hover { background: var(--hover); }
 .rows tr.done :is(td, th, a) { color: var(--dim); }
 /* hand-inked checkbox: a wobbly box, ticked with a brush stroke when done */
 .check {
-  appearance: none;
   width: 1.6rem;
   height: 1.6rem;
-  margin: 0;
-  border: 0;
   background: var(--dim);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M4 5.5C9 4.2 15 4.8 22.5 4.2C23.3 10 22.6 16.5 23.4 23C16.5 23.8 10 22.9 4.6 23.6C3.9 17 4.6 11 4 5.5Z' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  opacity: 1;
   display: block;
-  padding: 0;
   cursor: pointer;
   transition: transform 0.15s ease, background-color 0.2s ease;
 }
@@ -339,9 +332,8 @@ a.stat:hover { background: var(--hover); }
   pointer-events: none;
 }
 .rows tr.skipped { opacity: 0.55; }
-/* one rhythm for every row: the box and the text share the cell's middle line */
 /* fixed slots so editar / ignorar / excluir line up as columns on every row */
-.row-actions { width: 1%; white-space: nowrap; text-align: right; }
+.row-actions { width: 1%; text-align: right; }
 .rows tbody tr .row-actions { opacity: 0.6; }
 .rows tbody tr:hover .row-actions, .rows tbody tr:focus-within .row-actions { opacity: 1; }
 .list-actions { display: flex; align-items: center; gap: 1.25rem; margin-top: 1.25rem; }
@@ -349,9 +341,9 @@ a.stat:hover { background: var(--hover); }
 .small-link:hover { color: var(--brand); }
 /* inline-editable cells */
 .cell { position: relative; display: inline-block; min-width: 3ch; min-height: 1.4em; padding: 0.1rem 0.3rem; margin: -0.1rem -0.3rem; border-radius: 3px; cursor: text; outline: 0; }
-.cell:hover, :is(td, th):hover > .cell:not(:has(textarea)), :is(td, th):hover > .date-cell > .cell:not(:has(textarea)) { background: var(--hover); }
+.cell:hover, :is(td, th):hover .cell:not(:has(textarea)) { background: var(--hover); }
 /* the whole table cell edits its value (ui.tsx editCell) */
-:is(td, th):has(> .cell, > .date-cell > .cell) { cursor: text; }
+:is(td, th):has(.cell) { cursor: text; }
 .cell:focus-visible { box-shadow: 0 0 0 1px var(--brand); }
 .cell:empty::before { content: attr(data-placeholder); color: var(--dim); opacity: 0.6; }
 /* Editing: the text stays (hidden, following what is typed) and the field lies exactly over it,
@@ -366,22 +358,22 @@ a.stat:hover { background: var(--hover); }
 .cell.invalid { box-shadow: 0 0 0 1px var(--bad); }
 .cell.invalid[data-error]::after { content: attr(data-error); display: block; margin-top: 0.2rem; color: var(--bad); font-size: 12px; white-space: normal; }
 td:has(> .cell[data-field="item"]) { width: 45%; }
-/* Notion-style toolbar: icons on the right, filters on their own row below */
 svg.lucide { width: 1rem; height: 1rem; flex: none; stroke-width: 1.8; }
+/* Notion-style toolbar: icons on the right, filters on their own row below */
 .pane-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 0.25rem; height: 2rem; margin: -0.25rem 0 0.75rem; }
-.pane-toolbar form { margin: 0; display: flex; align-items: center; }
-.toolbar-search input { outline: 0; width: 0; padding: 0; border: 0; opacity: 0; height: 2rem; background: none; box-shadow: none; transition: width 160ms ease, opacity 160ms ease; }
+.pane-toolbar form { display: flex; align-items: center; }
+.toolbar-search input { outline: 0; width: 0; padding: 0; border: 0; opacity: 0; height: 2rem; transition: width 160ms ease, opacity 160ms ease; }
 .toolbar-search.open { flex: 0 1 13rem; min-width: 0; }
 .toolbar-search.open input { width: 100%; min-width: 0; padding: 0 0.4rem; opacity: 1; border-bottom: 1px solid var(--line-strong); }
-.toolbar-search input:focus-visible { box-shadow: none; border-bottom-color: var(--brand); }
+.toolbar-search input:focus-visible { border-bottom-color: var(--brand); }
 .filter-row { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.75rem; }
 .display.struck { text-decoration: line-through; text-decoration-color: var(--line-strong); text-decoration-thickness: 2px; }
-/* top-right side of a split hero: totals and filters, right-aligned */
+/* top-right side of a totals hero: totals and filters, right-aligned */
 .hero-side { display: grid; gap: 1.5rem; justify-items: end; align-self: end; }
 /* the totals take the width they need; two equal halves pushed three of them past the edge */
-.hero.split:has(> .hero-side) { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; }
-.hero.split:has(> .hero-side) > :first-child { flex: 1 1 22rem; min-width: 0; }
-.hero.split > .hero-side { flex: 0 1 auto; margin-left: auto; }
+.totals-hero { display: flex; flex-wrap: wrap; gap: 2.5rem; justify-content: space-between; align-items: end; }
+.totals-hero > :first-child { flex: 1 1 22rem; min-width: 0; }
+.totals-hero > .hero-side { flex: 0 1 auto; margin-left: auto; }
 .totals { display: flex; gap: 2.5rem; margin: 0; }
 .totals div { display: grid; gap: 0.35rem; text-align: right; }
 .totals dt { color: var(--dim); font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; }
@@ -471,12 +463,11 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .strip .dot.late { border-color: var(--bad); background: var(--bad); }
 .agenda tr { border-top: 1px solid var(--line); }
 .agenda .day { width: 2.5rem; color: var(--dim); font-variant-numeric: tabular-nums; }
-.agenda th { width: 100%; overflow-wrap: break-word; }
+.agenda th { overflow-wrap: break-word; }
 .move-date { display: none; }
 .agenda .what { display: inline-flex; align-items: center; gap: 0.5rem; }
 .agenda .what svg { color: var(--dim); }
-.agenda .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.agenda .state { text-align: right; white-space: nowrap; color: var(--dim); font-size: 12px; }
+.agenda .state { text-align: right; color: var(--dim); font-size: 12px; }
 .agenda .state svg { display: inline; margin-right: 0.3rem; vertical-align: -3px; }
 .agenda tr.done { color: var(--dim); }
 .agenda tr.done .state { color: var(--ok); }
@@ -513,7 +504,7 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .pane-title a:hover { color: var(--brand); }
 .more-btn svg { width: 0.8rem; height: 0.8rem; }
 
-/* checked rows glide to their new place: glide() in api.ts runs them as a view transition */
+/* a checked row's text fades to its done colour */
 .rows tr .ink { transition: color 0.25s ease; }
 .check:active { transform: scale(0.88); }
 

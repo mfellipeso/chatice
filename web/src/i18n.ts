@@ -68,14 +68,14 @@ export function makeTr(locale: Locale) {
 export type Tr = ReturnType<typeof makeTr>
 
 // One per locale, shared by every component.
-const made: Partial<Record<Locale, Tr>> = {}
+const made = Object.fromEntries(LOCALES.map((l) => [l, makeTr(l)])) as Record<Locale, Tr>
 
 export function useTr(): Tr {
   const l = useSyncExternalStore(
     (f) => (listeners.add(f), () => listeners.delete(f)),
     () => current,
   )
-  return (made[l] ??= makeTr(l))
+  return made[l]
 }
 
 /** This month, YYYY-MM, in local time. */

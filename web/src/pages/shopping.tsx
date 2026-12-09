@@ -119,7 +119,7 @@ export function ShoppingList() {
   ]
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs parent={<Link to="/shopping">{t('shopping.title')}</Link>} current={tr.date(l.date)} />
           <h1 className={cn('display', l.done && 'struck')}>

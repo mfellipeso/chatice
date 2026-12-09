@@ -1,18 +1,19 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, type RouteComponent } from '@tanstack/react-router'
-import { queryClient, sessionQuery, setupQuery } from './api'
-import { Shell } from './shell'
+import { queryClient, sessionQuery, setupQuery, view } from './api'
 import { filters } from './fields'
+import { thisMonth } from './i18n'
+import { Consent } from './pages/consent'
+import { Login } from './pages/login'
+import { Shell } from './shell'
 
-// Each page loads when first visited: sign-in does not wait for the charts or the calendar.
+// The other pages load when first visited: sign-in does not wait for the charts or the calendar.
 const Admin = lazyRouteComponent(() => import('./pages/admin'), 'Admin')
 const Setup = lazyRouteComponent(() => import('./pages/admin'), 'Setup')
 const Balance = lazyRouteComponent(() => import('./pages/balance'), 'Balance')
 const Card = lazyRouteComponent(() => import('./pages/cards'), 'Card')
 const Cards = lazyRouteComponent(() => import('./pages/cards'), 'Cards')
-const Consent = lazyRouteComponent(() => import('./pages/consent'), 'Consent')
 const Fixed = lazyRouteComponent(() => import('./pages/fixed'), 'Fixed')
 const Home = lazyRouteComponent(() => import('./pages/home'), 'Home')
-const Login = lazyRouteComponent(() => import('./pages/login'), 'Login')
 const Pots = lazyRouteComponent(() => import('./pages/pots'), 'Pots')
 const Profile = lazyRouteComponent(() => import('./pages/profile'), 'Profile')
 const Shopping = lazyRouteComponent(() => import('./pages/shopping'), 'Shopping')
@@ -66,7 +67,19 @@ const page = (path: string, component: RouteComponent) =>
 
 const routeTree = root.addChildren([
   user.addChildren([
-    page('/', Home),
+    createRoute({
+      getParentRoute: () => user,
+      path: '/',
+      component: Home,
+      validateSearch: filters,
+      // the month's numbers load alongside the page's code
+      loaderDeps: ({ search }) => ({ month: search.month }),
+      loader: ({ deps }) => {
+        const month = deps.month ?? thisMonth()
+        void queryClient.prefetchQuery(view('overview', month))
+        void queryClient.prefetchQuery(view('report', month))
+      },
+    }),
     page('/transactions', Transactions),
     page('/shopping', Shopping),
     page('/shopping/$id', ShoppingList),

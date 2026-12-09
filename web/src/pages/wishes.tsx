@@ -52,7 +52,7 @@ export function Wishes() {
   ]
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs current={t('wishes.title')} />
           <h1 className="display">{t('wishes.title')}</h1>
@@ -87,11 +87,10 @@ export function Wishes() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('ui.cancel')}</AlertDialogCancel>
-            <AlertDialogAction asChild>
-              <a href={leaving} target="_blank" rel="noopener noreferrer">
-                <ExternalLink />
-                {t('ui.open')}
-              </a>
+            {/* opened here, not by a link: closing clears the address before a link would follow it */}
+            <AlertDialogAction onClick={() => window.open(leaving, '_blank', 'noopener,noreferrer')}>
+              <ExternalLink />
+              {t('ui.open')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

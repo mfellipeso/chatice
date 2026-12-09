@@ -44,7 +44,7 @@ export function Pots() {
 
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs current={t('pots.title')} />
           <h1 className="display">{t('pots.title')}</h1>

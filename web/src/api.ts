@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 export type Row = Record<string, any>
 export type Page = { data: Row[]; page: number; per_page: number; total: number }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
     super(message)

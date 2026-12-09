@@ -48,7 +48,7 @@ export function Balance() {
   ]
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs current={t('balance.title')} />
           <h1 className="display">{money(balance.balance)}</h1>

@@ -12,7 +12,6 @@ import { addMonths, thisMonth, useTitle, useTr } from '../i18n'
 import { Check, RowHead, useFilters } from '../ui'
 import { ListsTable } from './shopping'
 
-const FLOW_COLORS: Record<string, string> = { cards: 'var(--chart-1)', bills: 'var(--chart-2)', fixed: 'var(--chart-3)', spend: 'var(--chart-4)', savings: 'var(--chart-5)', spare: 'var(--line-strong)' }
 const CATEGORY = { total: { color: 'var(--chart-4)' } } satisfies ChartConfig
 
 type Due = { day: number; kind: string; name: string; amount: number; status: string; id: number }
@@ -64,15 +63,15 @@ export function Home() {
   const base = Math.max(ov.income.money_in, ov.out.total, 0.01)
   const flow = (
     [
-      ['home.flow_cards', 'cards', ov.out.cards],
-      ['home.flow_bills', 'bills', ov.out.bills],
-      ['home.flow_fixed', 'fixed', ov.out.fixed],
-      ['home.flow_spend', 'spend', ov.out.spend],
-      ['home.flow_savings', 'savings', ov.out.savings],
-      ...(ov.spare > 0 ? [['home.flow_spare', 'spare', ov.spare]] : []),
-    ] as [string, string, number][]
-  ).map(([key, cls, value]) => ({ key, cls, value, share: ov.income.money_in > 0 ? value / ov.income.money_in : 0 }))
-  const flowConfig = Object.fromEntries(flow.map((s) => [s.cls, { label: t(s.key), color: FLOW_COLORS[s.cls] }])) satisfies ChartConfig
+      ['home.flow_cards', 'cards', ov.out.cards, 'var(--chart-1)'],
+      ['home.flow_bills', 'bills', ov.out.bills, 'var(--chart-2)'],
+      ['home.flow_fixed', 'fixed', ov.out.fixed, 'var(--chart-3)'],
+      ['home.flow_spend', 'spend', ov.out.spend, 'var(--chart-4)'],
+      ['home.flow_savings', 'savings', ov.out.savings, 'var(--chart-5)'],
+      ...(ov.spare > 0 ? [['home.flow_spare', 'spare', ov.spare, 'var(--line-strong)']] : []),
+    ] as [string, string, number, string][]
+  ).map(([key, id, value, color]) => ({ key, id, value, color, share: ov.income.money_in > 0 ? value / ov.income.money_in : 0 }))
+  const flowConfig = Object.fromEntries(flow.map((s) => [s.id, { label: t(s.key), color: s.color }])) satisfies ChartConfig
   const histConfig = { money_in: { label: t('home.in'), color: 'var(--c-in)' }, money_out: { label: t('home.out'), color: 'var(--c-out)' } } satisfies ChartConfig
   const history = ov.history.map((h) => ({ ...h, m: tr.shortMonth(h.month) }))
   const categories = report.by_category.map((c) => ({ name: c.category === '-' ? t('home.no_category') : c.category, total: c.total }))
@@ -142,20 +141,20 @@ export function Home() {
             {t('home.flow')}
           </h2>
           <ChartContainer config={flowConfig} className="aspect-auto h-7 w-full overflow-hidden rounded-sm" role="img" aria-label={t('home.flow')}>
-            <BarChart data={[Object.fromEntries(flow.map((s) => [s.cls, s.value]))]} layout="vertical" margin={{ top: 0, right: 0, bottom: 0, left: 0 }} barCategoryGap={0}>
+            <BarChart data={[Object.fromEntries(flow.map((s) => [s.id, s.value]))]} layout="vertical" margin={{ top: 0, right: 0, bottom: 0, left: 0 }} barCategoryGap={0}>
               <XAxis type="number" hide domain={[0, base]} />
               <YAxis type="category" hide />
               <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel formatter={moneyRow(flowConfig)} />} />
               {flow.map((s) => (
-                <Bar key={s.cls} dataKey={s.cls} stackId="flow" fill={'var(--color-' + s.cls + ')'} />
+                <Bar key={s.id} dataKey={s.id} stackId="flow" fill={'var(--color-' + s.id + ')'} />
               ))}
             </BarChart>
           </ChartContainer>
           <ul className="flow-legend">
             {flow.map((s) => (
-              <li key={s.cls}>
+              <li key={s.id}>
                 <span className="key">
-                  <i style={{ background: flowConfig[s.cls].color }} />
+                  <i style={{ background: flowConfig[s.id].color }} />
                   {t(s.key)}
                 </span>
                 <span className="v">{money(s.value)}</span>
@@ -284,7 +283,7 @@ export function Home() {
                       return (
                         <TableRow key={d.kind + d.id} className={cn(d.status, done(d) && 'done')}>
                           <TableCell className="day">{String(d.day).padStart(2, '0')}</TableCell>
-                          <RowHead>
+                          <RowHead className="w-full">
                             <span className="what">
                               <Kind />
                               {d.name}

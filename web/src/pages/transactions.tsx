@@ -81,7 +81,7 @@ export function Transactions() {
   ]
   return (
     <>
-      <section className="hero split">
+      <section className="hero totals-hero">
         <div>
           <Crumbs current={t('ledger.title')} />
           <h1 className="display">{t('ledger.title')}</h1>
