@@ -1,0 +1,8 @@
+{
+  "telegram.share_phone": "Para falar comigo, toque no botão abaixo para compartilhar seu telefone e depois clique em Verificar no seu perfil.",
+  "telegram.share_button": "Compartilhar meu telefone",
+  "telegram.shared": "Recebi seu número. Agora clique em Verificar ao lado do Telegram no seu perfil para receber o código.",
+  "telegram.linked": "Pronto, {name}! Seu Telegram está vinculado. Já pode falar comigo.",
+  "telegram.unregistered_group": "Ainda não te conheço. Me mande uma mensagem no privado para vincular sua conta.",
+  "code.message": "Código do chatice para @{user}: {code}. Digite no perfil dessa conta para confirmar este número. Não foi você? Ignore esta mensagem."
+}
