@@ -10,8 +10,12 @@ description = "Run the web, API, MCP and Telegram bot"
 run = "go run ./src/cmd/chatice"
 
 [tasks.build]
-description = "Build the web app into src/internal/web/dist (embedded in the binary)"
-run = ["npm --prefix web ci", "npm --prefix web run build"]
+description = "Build the web app (embedded) and the binary into bin/chatice"
+run = [
+  "npm --prefix web ci",
+  "npm --prefix web run build",
+  "go build -ldflags \"-X chatice/src/internal/logging.Version=$(git describe --always --dirty)\" -o bin/chatice ./src/cmd/chatice",
+]
 
 [tasks.web]
 description = "Run the web app with hot reload (Vite on :5173, API proxied to the Go server)"
@@ -26,7 +30,7 @@ description = "go vet, gofmt check and oxlint"
 run = ["go vet ./...", "test -z \"$(gofmt -l src)\"", "npm --prefix web run lint"]
 
 [tasks.chat]
-description = "Talk to the agent in the terminal, without Telegram"
+description = "Talk to the agent in the terminal as a user: mise run chat <username>"
 run = "go run ./src/cmd/chatice chat"
 
 [tasks.evals]
