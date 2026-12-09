@@ -329,6 +329,9 @@ func TestAdminCreatesAndDeletesUsers(t *testing.T) {
 
 	bob := obj{"username": "bob", "display_name": "Bob", "locale": "en", "pronouns": "he", "password": "password-bob", "telegram": "11912345678"}
 	created := expect(t, k.send(req{method: "POST", path: "/api/admin/users", body: bob, cookie: admin}), http.StatusCreated)
+	if created["pronouns"] != "he" {
+		t.Fatal("the reply is the user as saved:", created)
+	}
 	expect(t, k.send(req{method: "POST", path: "/api/admin/users", body: bob, cookie: admin}), http.StatusConflict)
 	short := obj{"username": "carol", "display_name": "Carol", "locale": "en", "password": "short"}
 	expect(t, k.send(req{method: "POST", path: "/api/admin/users", body: short, cookie: admin}), http.StatusUnprocessableEntity)

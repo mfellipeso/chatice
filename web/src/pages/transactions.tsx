@@ -1,0 +1,98 @@
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { act, list, type Row } from '../api'
+import { today, useTr } from '../i18n'
+import { Check, Crumbs, cx, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col, type Ctx } from '../ui'
+
+const TYPES = ['one_off', 'bill', 'fixed', 'card', 'installments', 'income', 'saving']
+// One-off, bill and income entries can switch between those three types.
+const RETYPABLE = ['one_off', 'bill', 'income']
+
+/** The ledger: every entry with its type, filtered by month, text and type. */
+export function Transactions() {
+  const tr = useTr()
+  const { t, money } = tr
+  useTitle(t('ledger.title'))
+  const f = useFilters()
+  const rows = useSuspenseQuery(list('transactions', { month: f.month, search: f.q, type: f.status, sort: 'done,-date' })).data.data
+  const drafts = useDrafts()
+  const now = today()
+  const incoming = (r: Row) => r.type === 'income' || (r.type === 'saving' && r.amount < 0)
+  const typeSelect = (r: Row, ctx: Ctx) => (
+    <select className={'tag ' + r.type} aria-label={t('ledger.type')} value={r.type} onChange={(e) => act(ctx.save({ type: e.currentTarget.value }))}>
+      {RETYPABLE.map((k) => (
+        <option key={k} value={k}>
+          {t('type.' + k)}
+        </option>
+      ))}
+    </select>
+  )
+  const cols: Col[] = [
+    {
+      head: t('ledger.paid'),
+      hidden: true,
+      className: 'check-cell',
+      cell: (r, ctx) => r.type === 'bill' && !ctx.draft && <Check checked={!!r.paid} label={t('ledger.paid')} onToggle={() => act(ctx.save({ paid: !r.paid }))} />,
+    },
+    { head: t('ledger.date'), className: 'dim', cell: (r, ctx) => <Field row={r} field="date" ctx={ctx} label={t('ledger.date')} placeholder={ctx.draft ? tr.date(now) : '—'} /> },
+    { head: t('ledger.description'), cell: (r, ctx) => <Field row={r} field="description" ctx={ctx} label={t('ledger.description')} placeholder={t('ledger.description')} className="ink" /> },
+    {
+      head: t('ledger.type'),
+      cell: (r, ctx) =>
+        RETYPABLE.includes(r.type) ? (
+          typeSelect(r, ctx)
+        ) : (
+          <span className={'tag ' + r.type}>
+            {t('type.' + r.type)}
+            {r.installments > 1 && ' · ' + r.installments + 'x'}
+          </span>
+        ),
+    },
+    { head: t('ledger.category'), className: 'dim', cell: (r, ctx) => <Field row={r} field="category" ctx={ctx} label={t('ledger.category')} /> },
+    {
+      head: t('ledger.due_date'),
+      className: (r) => (r.type === 'bill' && !r.paid && r.due_date && r.due_date < now ? 'warn' : 'dim'),
+      cell: (r, ctx) => <Field row={r} field="due_date" ctx={ctx} label={t('ledger.due_date')} />,
+    },
+    {
+      head: t('ledger.amount'),
+      num: true,
+      className: (r) => (incoming(r) ? 'ok' : undefined),
+      cell: (r, ctx) => <Field row={r} field="amount" ctx={ctx} label={t('ledger.amount')} value={r.amount === undefined ? undefined : Math.abs(r.amount)} />,
+    },
+  ]
+  return (
+    <>
+      <section className="hero split">
+        <div>
+          <Crumbs current={t('ledger.title')} />
+          <h1 className="display">{t('ledger.title')}</h1>
+        </div>
+        <Totals
+          items={[
+            [t('ledger.in'), money(sum(rows.filter(incoming), (r) => Math.abs(r.amount))), 'ok'],
+            [t('ledger.out'), money(sum(rows.filter((r) => r.type !== 'income' && r.type !== 'saving'), (r) => r.amount)), 'warn'],
+          ]}
+        />
+      </section>
+      <section className="block">
+        <section className="pane" aria-labelledby="ledger-title">
+          <h2 className="pane-title" id="ledger-title">
+            {t('ledger.all')} <span className="dim">{rows.length}</span>
+          </h2>
+          <Toolbar month={f.month ?? ''} search chips={[{ label: 'type.all' }, ...TYPES.map((k) => ({ value: k, label: 'type.' + k }))]} onNew={drafts.add} />
+          <Rows
+            resource="transactions"
+            rows={rows}
+            cols={cols}
+            rowClass={(r) => cx(r.type === 'bill' && r.paid && 'done') || undefined}
+            del={(r) => ({ name: r.description })}
+            drafts={drafts}
+            create={{ keys: ['description'], defaults: { type: 'one_off' } }}
+            addLabel={t('ledger.new')}
+          />
+          <p className="dim hint">{t('ledger.hint')}</p>
+        </section>
+      </section>
+    </>
+  )
+}

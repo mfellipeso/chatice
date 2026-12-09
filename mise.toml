@@ -9,13 +9,21 @@ _.file = ".env"
 description = "Run the web, API, MCP and Telegram bot"
 run = "go run ./src/cmd/chatice"
 
+[tasks.build]
+description = "Build the web app into src/internal/web/dist (embedded in the binary)"
+run = ["npm --prefix web ci", "npm --prefix web run build"]
+
+[tasks.web]
+description = "Run the web app with hot reload (Vite on :5173, API proxied to the Go server)"
+run = "npm --prefix web run dev"
+
 [tasks.test]
 description = "Run all tests"
-run = "go test ./..."
+run = ["go test ./...", "npm --prefix web test"]
 
 [tasks.lint]
-description = "go vet and gofmt check"
-run = ["go vet ./...", "test -z \"$(gofmt -l src)\""]
+description = "go vet, gofmt check and oxlint"
+run = ["go vet ./...", "test -z \"$(gofmt -l src)\"", "npm --prefix web run lint"]
 
 [tasks.chat]
 description = "Talk to the agent in the terminal, without Telegram"

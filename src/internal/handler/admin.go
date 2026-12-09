@@ -105,6 +105,9 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		_, err = s.Accounts.SetPhone(ctx, u.ID, domain.Telegram, in.Telegram)
 	}
+	if err == nil {
+		u, err = s.Accounts.User(ctx, u.ID)
+	}
 	if err != nil {
 		if derr := s.Accounts.DeleteUser(ctx, u.ID); derr != nil {
 			internal(w, r, derr)
