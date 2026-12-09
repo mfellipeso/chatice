@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import en from './locales/en.json'
 import ptBR from './locales/pt-BR.json'
 
@@ -90,4 +90,12 @@ export function today(d = new Date()): string {
 export function addMonths(ym: string, n: number): string {
   const [y, m] = ym.split('-').map(Number)
   return thisMonth(new Date(y, m - 1 + n, 1))
+}
+
+/** The page title: "what · chatice". */
+export function useTitle(what?: string) {
+  const { t } = useTr()
+  useEffect(() => {
+    document.title = what ? what + ' · ' + t('app.title') : t('app.title')
+  }, [what, t])
 }

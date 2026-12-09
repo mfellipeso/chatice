@@ -11,8 +11,8 @@ import { Label } from '../components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 import { Switch } from '../components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
-import { useTr } from '../i18n'
-import { Check, Delete, RowHead, Toolbar, useTitle } from '../ui'
+import { useTitle, useTr } from '../i18n'
+import { Check, Delete, RowHead, Toolbar } from '../ui'
 import { LocaleSelect, NewPassword, PronounSelect } from './profile'
 
 type Member = User & { contacts: { channel: string; phone: string; verified: boolean }[] }

@@ -36,10 +36,17 @@ export function day(text: string): string | undefined {
   return t.getUTCFullYear() === +y && t.getUTCMonth() === +mo - 1 && t.getUTCDate() === +d ? y + '-' + mo + '-' + d : undefined
 }
 
+/** The page's filters, kept in the URL. */
+export type Filters = { month?: string; q?: string; status?: string }
+
+const text = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : String(v))
+export const filters = (s: Record<string, unknown>): Filters => ({ month: text(s.month), q: text(s.q), status: text(s.status) })
+
 /** "2026-12-05" as that day at local midnight (calendars work in local time). */
 export function localDate(iso?: string | null): Date | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '')
-  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : undefined
+  const d = iso ? day(iso) : undefined
+  // a date-time without a zone reads as local time
+  return d ? new Date(d + 'T00:00') : undefined
 }
 
 export function parseField(field: string, text: string): string | number | null | undefined {

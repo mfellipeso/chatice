@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { REGEXP_ONLY_DIGITS } from 'input-otp'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { toast } from 'sonner'
 import { api, showError, write, type User } from '../api'
 import { Button } from '../components/ui/button'
@@ -8,8 +8,8 @@ import { Input } from '../components/ui/input'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '../components/ui/input-otp'
 import { Label } from '../components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
-import { LOCALES, setLocale, useTr, type Locale } from '../i18n'
-import { Crumbs, EMPTY, useTitle } from '../ui'
+import { type Locale, LOCALES, setLocale, useTitle, useTr } from '../i18n'
+import { Crumbs, EMPTY } from '../ui'
 
 type Contact = { channel: string; phone: string; verified: boolean; pending: boolean }
 type Profile = { user: User; contacts: Contact[]; channels: { name: string; on: boolean }[] }
@@ -158,7 +158,7 @@ export function Profile() {
               {p.channels.map((c) => {
                 const k = contact(c.name)
                 return (
-                  <div key={c.name} style={{ display: 'contents' }}>
+                  <Fragment key={c.name}>
                     <Label htmlFor={c.name}>
                       {t('profile.' + c.name)}
                       {k && <span className="dim">· {k.verified ? '✓ ' + t('profile.verified') : t('profile.unconfirmed')}</span>}
@@ -196,7 +196,7 @@ export function Profile() {
                         </div>
                       </>
                     )}
-                  </div>
+                  </Fragment>
                 )
               })}
               <LocaleSelect label={t('profile.locale')} value={p.user.locale} />

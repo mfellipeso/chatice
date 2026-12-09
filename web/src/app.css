@@ -26,14 +26,12 @@
   --ink: light-dark(#1c211e, #f2efe9);
   --dim: light-dark(#525b54, #aaa69d);
   --brand: light-dark(#2f6b4f, #8cc7a1);
-  --on-brand: light-dark(#ffffff, #121312);
   --ok: light-dark(#2f6b4f, #8cc7a1);
   --warn: light-dark(#8a6a1f, #d4b06a);
   --bad: light-dark(#9c3826, #e08a74);
   --hover: light-dark(rgba(47, 107, 79, 0.06), rgba(140, 199, 161, 0.08));
   --radius: 4px;
 
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
   --pad: clamp(1.25rem, 4vw, 2.5rem);
 
@@ -49,7 +47,6 @@
   accent-color: var(--brand);
 }
 
-* { box-sizing: border-box; }
 
 body {
   margin: 0;
@@ -98,7 +95,7 @@ body {
 
 main { flex: 1; }
 /* Tailwind's preflight zeroes it; the pages were laid out with the browser's */
-p:not([data-slot]) { margin-block: 1em; }
+:where(p:not([data-slot])) { margin-block: 1em; }
 
 a { color: var(--brand); text-underline-offset: 3px; }
 a[data-slot] { color: inherit; text-decoration: none; }
@@ -144,7 +141,6 @@ a[data-slot] { color: inherit; text-decoration: none; }
 }
 
 .links { display: flex; align-items: center; gap: 1.4rem; margin-left: auto; }
-.links form { margin: 0; }
 .links a, .linkish {
   color: var(--ink);
   font: 500 12px/1 var(--sans);
@@ -153,7 +149,7 @@ a[data-slot] { color: inherit; text-decoration: none; }
   text-decoration: none;
 }
 .links a:hover, .linkish:hover { color: var(--brand); }
-.linkish { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+.linkish { cursor: pointer; }
 
 .controls { display: flex; align-items: center; gap: 1.1rem; }
 .links:empty + .controls, .crumb + .controls { margin-left: auto; }
@@ -327,7 +323,7 @@ a.stat:hover { background: var(--hover); }
 .check.checked { background: var(--ink); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M4 5.5C9 4.2 15 4.8 22.5 4.2C23.3 10 22.6 16.5 23.4 23C16.5 23.8 10 22.9 4.6 23.6C3.9 17 4.6 11 4 5.5Z' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M7 14.5C9 15.8 10.6 18 12 20.5C14.5 14 19 7.5 27 1.5' fill='none' stroke='black' stroke-width='4.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .rows td:first-child, .check-cell { width: 2.75rem; }
 /* the mask hides the button's own outline, so the ring goes on its form */
-form:has(> .check:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+:is(td, th):has(> .check:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
 /* ink strike: a brush stroke drawn over the text instead of line-through */
 .rows tr.done .ink { position: relative; color: var(--dim); }
 .rows tr.done .ink::after {
@@ -344,14 +340,11 @@ form:has(> .check:focus-visible) { outline: 2px solid var(--brand); outline-offs
 }
 .rows tr.skipped { opacity: 0.55; }
 /* one rhythm for every row: the box and the text share the cell's middle line */
-.check-cell form { margin: 0; position: relative; z-index: 1; }
 /* fixed slots so editar / ignorar / excluir line up as columns on every row */
-.row-actions { width: 1%; white-space: nowrap; text-align: right; padding-block: 0.25rem; }
-.row-actions form { display: inline-flex; margin: 0; }
+.row-actions { width: 1%; white-space: nowrap; text-align: right; }
 .rows tbody tr .row-actions { opacity: 0.6; }
 .rows tbody tr:hover .row-actions, .rows tbody tr:focus-within .row-actions { opacity: 1; }
 .list-actions { display: flex; align-items: center; gap: 1.25rem; margin-top: 1.25rem; }
-.list-actions form { margin: 0; }
 .small-link { color: var(--dim); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; text-decoration: none; }
 .small-link:hover { color: var(--brand); }
 /* inline-editable cells */
@@ -380,9 +373,8 @@ svg.lucide { width: 1rem; height: 1rem; flex: none; stroke-width: 1.8; }
 .toolbar-search input { outline: 0; width: 0; padding: 0; border: 0; opacity: 0; height: 2rem; background: none; box-shadow: none; transition: width 160ms ease, opacity 160ms ease; }
 .toolbar-search.open { flex: 0 1 13rem; min-width: 0; }
 .toolbar-search.open input { width: 100%; min-width: 0; padding: 0 0.4rem; opacity: 1; border-bottom: 1px solid var(--line-strong); }
-.toolbar-search input:focus-visible { box-shadow: none; }
+.toolbar-search input:focus-visible { box-shadow: none; border-bottom-color: var(--brand); }
 .filter-row { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.75rem; }
-.filter-row[hidden] { display: none; }
 .display.struck { text-decoration: line-through; text-decoration-color: var(--line-strong); text-decoration-thickness: 2px; }
 /* top-right side of a split hero: totals and filters, right-aligned */
 .hero-side { display: grid; gap: 1.5rem; justify-items: end; align-self: end; }
@@ -479,7 +471,7 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .strip .dot.late { border-color: var(--bad); background: var(--bad); }
 .agenda tr { border-top: 1px solid var(--line); }
 .agenda .day { width: 2.5rem; color: var(--dim); font-variant-numeric: tabular-nums; }
-.agenda th { width: 100%; white-space: normal; overflow-wrap: break-word; }
+.agenda th { width: 100%; overflow-wrap: break-word; }
 .move-date { display: none; }
 .agenda .what { display: inline-flex; align-items: center; gap: 0.5rem; }
 .agenda .what svg { color: var(--dim); }
@@ -513,8 +505,6 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .pot-balance { margin: 0.25rem 0 0.75rem; font: 500 2.4rem/1 var(--sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .pot-line { margin: 0.5rem 0 0; display: flex; justify-content: space-between; gap: 1rem; font-size: 12px; }
 .pot-actions { display: flex; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
-.pot-new { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.pot-new [data-slot="input"] { flex: 1 1 10rem; width: auto; }
 
 /* "more" menu: secondary pages (DropdownMenu) */
 .more-btn { display: inline-flex; align-items: center; gap: 0.3rem; }
@@ -533,4 +523,4 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .provider-icon { flex: none; padding: 2px; background: #fff; border-radius: 4px; object-fit: contain; }
 .provider-name { display: inline-flex; align-items: center; gap: 0.5rem; }
 
-.switch-row { display: flex; align-items: center; gap: 0.75rem; min-height: 44px; margin: 0 0 0.5rem; cursor: pointer; }
+.switch-row { min-height: 44px; margin: 0 0 0.5rem; cursor: pointer; }

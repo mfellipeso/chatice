@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { list} from '../api'
-import { thisMonth, useTr } from '../i18n'
-import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
+import { thisMonth, useTitle, useTr } from '../i18n'
+import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, type Col } from '../ui'
 
 /** Monthly bills paid outside a card, checked month by month. */
 export function Fixed() {

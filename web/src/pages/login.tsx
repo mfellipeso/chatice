@@ -1,10 +1,9 @@
 import { useRouter, useSearch } from '@tanstack/react-router'
 import { api, queryClient, sessionQuery, showError } from '../api'
-import { useTr } from '../i18n'
+import { useTitle, useTr } from '../i18n'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
-import { useTitle } from '../ui'
 
 /** Only a path on this site: never an open redirect. */
 const safe = (next?: string) => (next && next.startsWith('/') && !next.startsWith('//') ? next : '/')

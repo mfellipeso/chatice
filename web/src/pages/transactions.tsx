@@ -3,14 +3,14 @@ import { act, list, type Row } from '../api'
 import { cn } from 'cn'
 import { Badge } from '../components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
-import { today, useTr } from '../i18n'
-import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col, type Ctx } from '../ui'
+import { today, useTitle, useTr } from '../i18n'
+import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, type Col, type Ctx } from '../ui'
 
 const TYPES = ['one_off', 'bill', 'fixed', 'card', 'installments', 'income', 'saving']
 // One-off, bill and income entries can switch between those three types.
 const RETYPABLE = ['one_off', 'bill', 'income']
 
-/** Each type's colour, as the home's chart draws it. */
+/** Each type's colour: the chart colours of the home where it has one. */
 const TONE: Record<string, string> = {
   one_off: 'text-muted-foreground',
   bill: 'text-warn',
@@ -98,7 +98,7 @@ export function Transactions() {
           <h2 className="pane-title" id="ledger-title">
             {t('ledger.all')} <span className="dim">{rows.length}</span>
           </h2>
-          <Toolbar month={f.month ?? ''} search chips={[{ label: 'type.all' }, ...TYPES.map((k) => ({ value: k, label: 'type.' + k }))]} onNew={drafts.addTop} />
+          <Toolbar month="" search chips={[{ label: 'type.all' }, ...TYPES.map((k) => ({ value: k, label: 'type.' + k }))]} onNew={drafts.addTop} />
           <Rows
             resource="transactions"
             rows={rows}

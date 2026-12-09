@@ -6,8 +6,8 @@ import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Progress } from '../components/ui/progress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
-import { useTr } from '../i18n'
-import { Crumbs, Delete, Field, RowHead, sum, Totals, useTitle } from '../ui'
+import { useTitle, useTr } from '../i18n'
+import { Crumbs, Delete, Field, RowHead, sum, Totals } from '../ui'
 
 /** Piggy banks: balances, goals, money in and out, and the moves. */
 export function Pots() {
@@ -102,9 +102,9 @@ export function Pots() {
             <h2 className="pane-title" id="new-pot">
               {t('pots.new')}
             </h2>
-            <form className="pot-new" onSubmit={(e) => act(create(e))}>
-              <Input name="name" placeholder={t('pots.name_hint')} aria-label={t('pots.name')} required />
-              <Input name="target" inputMode="decimal" placeholder={t('pots.goal') + ' (' + money(0) + ')'} aria-label={t('pots.goal')} />
+            <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => act(create(e))}>
+              <Input name="name" placeholder={t('pots.name_hint')} aria-label={t('pots.name')} required className="flex-[1_1_10rem]" />
+              <Input name="target" inputMode="decimal" placeholder={t('pots.goal') + ' (' + money(0) + ')'} aria-label={t('pots.goal')} className="flex-[1_1_10rem]" />
               <Button>
                 <Plus />
                 {t('ui.new')}

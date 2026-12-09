@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, Moon, Sun } from 'lucide-react'
-import { useEffect } from 'react'
+import { Fragment, useEffect } from 'react'
 import { api, queryClient, sessionQuery } from './api'
 import { Button } from './components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './components/ui/dropdown-menu'
@@ -97,7 +97,7 @@ function Languages() {
   return (
     <nav className="lang" aria-label={t('nav.language')}>
       {LOCALES.map((l, i) => (
-        <span key={l} style={{ display: 'contents' }}>
+        <Fragment key={l}>
           {i > 0 && <span aria-hidden="true">|</span>}
           <a
             href={location.pathname + location.search}
@@ -112,7 +112,7 @@ function Languages() {
           >
             {l === 'en' ? 'EN' : 'PT'}
           </a>
-        </span>
+        </Fragment>
       ))}
     </nav>
   )

@@ -4,8 +4,8 @@ import { act, list, write, type Row } from '../api'
 import { cn } from 'cn'
 import { Check as CheckIcon, PanelRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { useTr } from '../i18n'
-import { Check, Crumbs, Delete, Field, OpenButton, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
+import { useTitle, useTr } from '../i18n'
+import { Check, Crumbs, Delete, Field, OpenButton, Rows, Toolbar, Totals, useDrafts, useFilters, type Col } from '../ui'
 
 /** Shopping lists, open first: done check, date, name (with "open"), progress and total. */
 export function ListsTable({ lists }: { lists: Row[] }) {

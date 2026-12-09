@@ -1,7 +1,7 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { act, api, list, sessionQuery, view} from '../api'
-import { thisMonth, useTr } from '../i18n'
-import { Check, Crumbs, Field, PersonSelect, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
+import { thisMonth, useTitle, useTr } from '../i18n'
+import { Check, Crumbs, Field, PersonSelect, Rows, Toolbar, Totals, useDrafts, useFilters, type Col } from '../ui'
 
 type Balance = { money_in: number; to_receive: number; spent: number; balance: number }
 

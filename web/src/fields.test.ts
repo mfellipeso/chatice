@@ -24,6 +24,6 @@ test('whole numbers, days, text and blanks', () => {
 test('a day as a local date (the calendar works in local time)', () => {
   const d = localDate('2026-12-05')!
   assert.deepEqual([d.getFullYear(), d.getMonth(), d.getDate()], [2026, 11, 5])
-  assert.equal(localDate('05/12/2026'), undefined)
+  assert.equal(localDate('2026-02-31'), undefined)
   assert.equal(localDate(null), undefined)
 })

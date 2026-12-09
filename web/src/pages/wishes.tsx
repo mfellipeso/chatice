@@ -12,8 +12,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../components/ui/alert-dialog'
-import { useTr } from '../i18n'
-import { Check, Crumbs, Field, OpenButton, Rows, sum, Toolbar, Totals, useDrafts, useTitle, type Col } from '../ui'
+import { useTitle, useTr } from '../i18n'
+import { Check, Crumbs, Field, OpenButton, Rows, sum, Toolbar, Totals, useDrafts, type Col } from '../ui'
 
 /** Things someone wants to buy. */
 export function Wishes() {
@@ -36,7 +36,7 @@ export function Wishes() {
       className: 'dim',
       cell: (w, ctx) => (
         <span className="name-cell">
-          <Field row={w} field="link" ctx={ctx} label={t('wishes.link')} placeholder="https://…" className="link-cell" />
+          <Field row={w} field="link" ctx={ctx} label={t('wishes.link')} placeholder="https://…" />
           {/^https?:\/\//.test(w.link ?? '') && (
             <OpenButton onClick={() => setLeaving(w.link)}>
               <button type="button">

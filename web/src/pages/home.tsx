@@ -8,12 +8,12 @@ import { Button } from '../components/ui/button'
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '../components/ui/chart'
 import { Progress } from '../components/ui/progress'
 import { Table, TableBody, TableCell, TableRow } from '../components/ui/table'
-import { addMonths, thisMonth, useTr } from '../i18n'
-import { Check, RowHead, useFilters, useTitle } from '../ui'
+import { addMonths, thisMonth, useTitle, useTr } from '../i18n'
+import { Check, RowHead, useFilters } from '../ui'
 import { ListsTable } from './shopping'
 
 const FLOW_COLORS: Record<string, string> = { cards: 'var(--chart-1)', bills: 'var(--chart-2)', fixed: 'var(--chart-3)', spend: 'var(--chart-4)', savings: 'var(--chart-5)', spare: 'var(--line-strong)' }
-const CATEGORY = { total: { color: 'var(--c-spend)' } } satisfies ChartConfig
+const CATEGORY = { total: { color: 'var(--chart-4)' } } satisfies ChartConfig
 
 type Due = { day: number; kind: string; name: string; amount: number; status: string; id: number }
 type Overview = {
@@ -76,10 +76,11 @@ export function Home() {
   const histConfig = { money_in: { label: t('home.in'), color: 'var(--c-in)' }, money_out: { label: t('home.out'), color: 'var(--c-out)' } } satisfies ChartConfig
   const history = ov.history.map((h) => ({ ...h, m: tr.shortMonth(h.month) }))
   const categories = report.by_category.map((c) => ({ name: c.category === '-' ? t('home.no_category') : c.category, total: c.total }))
-  const moneyRow = (value: unknown, name: unknown, item: { color?: string }) => (
+  // A tooltip row: swatch, the series' label (else the bar's own name) and the amount.
+  const moneyRow = (config: ChartConfig) => (value: unknown, name: unknown, item: { color?: string; payload?: { name?: string } }) => (
     <>
       <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: item.color }} />
-      <span className="flex-1 text-muted-foreground">{String(name)}</span>
+      <span className="flex-1 text-muted-foreground">{config[String(name)]?.label ?? item.payload?.name ?? String(name)}</span>
       <span className="font-medium tabular-nums">{money(Number(value))}</span>
     </>
   )
@@ -117,7 +118,7 @@ export function Home() {
           <dl className="figures">
             <div>
               <dt>{t('home.money_in')}</dt>
-              <dd className="in">{money(ov.income.money_in)}</dd>
+              <dd>{money(ov.income.money_in)}</dd>
             </div>
             <div>
               <dt>{t('home.received')}</dt>
@@ -125,7 +126,7 @@ export function Home() {
             </div>
             <div>
               <dt>{t('home.money_out')}</dt>
-              <dd className="out">{money(ov.out.total)}</dd>
+              <dd>{money(ov.out.total)}</dd>
             </div>
             <div>
               <dt>{t('home.left_to_pay')}</dt>
@@ -144,7 +145,7 @@ export function Home() {
             <BarChart data={[Object.fromEntries(flow.map((s) => [s.cls, s.value]))]} layout="vertical" margin={{ top: 0, right: 0, bottom: 0, left: 0 }} barCategoryGap={0}>
               <XAxis type="number" hide domain={[0, base]} />
               <YAxis type="category" hide />
-              <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel formatter={(v, n, item) => moneyRow(v, flowConfig[String(n)]?.label ?? n, item)} />} />
+              <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel formatter={moneyRow(flowConfig)} />} />
               {flow.map((s) => (
                 <Bar key={s.cls} dataKey={s.cls} stackId="flow" fill={'var(--color-' + s.cls + ')'} />
               ))}
@@ -154,7 +155,7 @@ export function Home() {
             {flow.map((s) => (
               <li key={s.cls}>
                 <span className="key">
-                  <i style={{ background: FLOW_COLORS[s.cls] }} />
+                  <i style={{ background: flowConfig[s.cls].color }} />
                   {t(s.key)}
                 </span>
                 <span className="v">{money(s.value)}</span>
@@ -227,7 +228,7 @@ export function Home() {
               <BarChart data={history} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="m" tickLine={false} axisLine={false} tickMargin={8} />
-                <ChartTooltip cursor={false} content={<ChartTooltipContent formatter={(v, n, item) => moneyRow(v, histConfig[n as keyof typeof histConfig]?.label ?? n, item)} />} />
+                <ChartTooltip cursor={false} content={<ChartTooltipContent formatter={moneyRow(histConfig)} />} />
                 <ChartLegend verticalAlign="top" content={<ChartLegendContent />} />
                 <Bar dataKey="money_in" fill="var(--color-money_in)" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="money_out" fill="var(--color-money_out)" radius={[4, 4, 0, 0]} />
@@ -246,7 +247,7 @@ export function Home() {
                 <BarChart data={categories} layout="vertical" margin={{ top: 0, right: 96, bottom: 0, left: 0 }}>
                   <XAxis type="number" hide />
                   <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={110} />
-                  <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel formatter={(v, _n, item) => moneyRow(v, item.payload.name, item)} />} />
+                  <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel formatter={moneyRow(CATEGORY)} />} />
                   <Bar dataKey="total" fill="var(--color-total)" radius={4} barSize={12}>
                     <LabelList dataKey="total" position="right" offset={8} className="fill-foreground tabular-nums" formatter={(v: unknown) => money(Number(v))} />
                   </Bar>
@@ -289,7 +290,7 @@ export function Home() {
                               {d.name}
                             </span>
                           </RowHead>
-                          <TableCell className={cn('num', d.kind === 'income' && 'in')}>
+                          <TableCell className="num">
                             {d.kind === 'income' && '+ '}
                             {money(d.amount)}
                           </TableCell>

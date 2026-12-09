@@ -2,7 +2,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { Calendar as CalendarIcon, CalendarDays, ChevronLeft, ChevronRight, ListFilter, Plus, Search, Trash2 } from 'lucide-react'
 import { enUS, ptBR } from 'react-day-picker/locale'
-import { Fragment, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useDeferredValue, useRef, useState, type ReactNode } from 'react'
 import { act, glide, patchRows, write, type Row } from './api'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from './components/ui/breadcrumb'
 import { Button } from './components/ui/button'
@@ -11,23 +11,15 @@ import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group'
-import { kindOf, localDate, parseField } from './fields'
+import { kindOf, localDate, parseField, filters, type Filters } from './fields'
 import { thisMonth, today, useTr } from './i18n'
 
 /** "None" or "all" in a Radix Select or ToggleGroup, whose items cannot have an empty value. */
 export const EMPTY = '*'
 
-/** The page title: "what · chatice". */
-export function useTitle(what?: string) {
-  const { t } = useTr()
-  useEffect(() => {
-    document.title = what ? what + ' · ' + t('app.title') : t('app.title')
-  }, [what, t])
-}
-
 /** A Notion-style cell: shows its value; click or tab into it to edit, saved on blur. Enter
  * saves, Escape cancels. A refused value stays marked with the reason. */
-export function Cell(props: {
+function Cell(props: {
   shown: string
   raw?: string
   label: string
@@ -143,7 +135,7 @@ export function Field(props: {
       raw={raw}
       label={label}
       placeholder={placeholder}
-      className={cn(kind === 'money' && 'money', className)}
+      className={className}
       onSave={(text) => {
         const parsed = parseField(field, text)
         if (parsed === undefined) throw new Error(tr.t('ui.invalid'))
@@ -211,7 +203,7 @@ function MonthPicker({ value, optional, onChange }: { value?: string; optional: 
     >
       <PopoverTrigger asChild>
         {value ? (
-          <Button type="button" variant="outline" size="sm" className="mr-1" aria-label={t('ui.month')}>
+          <Button type="button" variant="outline" size="sm" className="mr-1" aria-label={t('ui.month') + ': ' + tr.month(value)}>
             <CalendarIcon />
             {tr.month(value)}
           </Button>
@@ -325,11 +317,6 @@ export function Crumbs({ parent, current }: { parent?: ReactNode; current: strin
   )
 }
 
-/** The page's filters, kept in the URL. */
-export type Filters = { month?: string; q?: string; status?: string }
-
-const text = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : String(v))
-export const filters = (s: Record<string, unknown>): Filters => ({ month: text(s.month), q: text(s.q), status: text(s.status) })
 
 /** The filters the page's data follows. Deferred: a filter change keeps the current rows on screen
  * while the new query suspends, instead of blanking the page until it loads. */
@@ -337,16 +324,16 @@ export function useFilters(): Filters {
   return useDeferredValue(useSearch({ strict: false }) as Filters)
 }
 
-export function useSetFilters() {
+function useSetFilters() {
   const navigate = useNavigate()
   return (patch: Filters) =>
     navigate({ to: '.', replace: true, search: ((prev: Filters) => filters({ ...prev, ...patch })) as never })
 }
 
-export type Chip = { value?: string; label: string }
+type Chip = { value?: string; label: string }
 
 /** The pane toolbar: month picker, expanding search, filter chips, "New". */
-export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[]; onNew?: () => void; newButton?: ReactNode }) {
+export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[]; onNew?: () => void }) {
   const tr = useTr()
   const { t } = tr
   const f = useSearch({ strict: false }) as Filters // not deferred: the controls answer at once
@@ -392,7 +379,6 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
             {t('ui.new')}
           </Button>
         )}
-        {props.newButton}
       </div>
       {props.chips && (
         <div className="filter-row" id="filters" hidden={!filtering}>
@@ -424,7 +410,7 @@ function editCell(e: React.MouseEvent<HTMLElement>) {
   e.currentTarget.querySelector<HTMLElement>('.cell')?.focus()
 }
 
-export type Draft = { id: number; values: Row; top: boolean }
+type Draft = { id: number; values: Row; top: boolean }
 
 // The draft just added, whose first cell gets the focus.
 let fresh = 0
@@ -493,14 +479,11 @@ export function Rows(props: {
   const tds = (r: Row, ctx: Ctx) =>
     cols.map((c, i) => {
       const className = cn(c.num && 'num', typeof c.className === 'function' ? c.className(r) : c.className) || undefined
-      return c.rowHeader ? (
-        <RowHead key={i} className={className} onClick={editCell}>
+      const C = c.rowHeader ? RowHead : TableCell
+      return (
+        <C key={i} className={className} onClick={editCell}>
           {c.cell(r, ctx)}
-        </RowHead>
-      ) : (
-        <TableCell key={i} className={className} onClick={editCell}>
-          {c.cell(r, ctx)}
-        </TableCell>
+        </C>
       )
     })
   // Done rows sink below the open ones (stable: each group keeps the server's order).

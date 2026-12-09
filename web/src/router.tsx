@@ -1,7 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, type RouteComponent } from '@tanstack/react-router'
 import { queryClient, sessionQuery, setupQuery } from './api'
 import { Shell } from './shell'
-import { filters } from './ui'
+import { filters } from './fields'
 
 // Each page loads when first visited: sign-in does not wait for the charts or the calendar.
 const Admin = lazyRouteComponent(() => import('./pages/admin'), 'Admin')

@@ -1,9 +1,8 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { act, api, sessionQuery } from '../api'
-import { useTr } from '../i18n'
+import { useTitle, useTr } from '../i18n'
 import { Check, X } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { useTitle } from '../ui'
 
 const PARAMS = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state']
 

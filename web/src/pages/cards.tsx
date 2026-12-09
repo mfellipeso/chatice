@@ -2,8 +2,8 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { act, list, write, type Row } from '../api'
 import { PanelRight } from 'lucide-react'
-import { useTr } from '../i18n'
-import { Crumbs, Delete, Field, OpenButton, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
+import { useTitle, useTr } from '../i18n'
+import { Crumbs, Delete, Field, OpenButton, Rows, Toolbar, Totals, useDrafts, useFilters, type Col } from '../ui'
 
 export function Cards() {
   const tr = useTr()
@@ -130,7 +130,7 @@ export function Card() {
           <h2 className="pane-title" id="charges-title">
             {t('cards.charges')} <span className="dim">{charges.length}</span>
           </h2>
-          <Toolbar month={f.month ?? ''} search onNew={drafts.addTop} />
+          <Toolbar month="" search onNew={drafts.addTop} />
           <Rows
             resource="card_charges"
             rows={charges}
