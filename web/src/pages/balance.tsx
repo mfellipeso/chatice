@@ -61,7 +61,7 @@ export function Balance() {
           ]}
         />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="incomes-title">
           <h2 className="pane-title" id="incomes-title">
             {t('balance.incomes')} <span className="dim">{incomes.length}</span>
@@ -79,7 +79,7 @@ export function Balance() {
           />
         </section>
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="deposits-title">
           <h2 className="pane-title" id="deposits-title">
             {t('balance.deposits')} · {tr.month(month)} <span className="dim">{deposits.length}</span>

@@ -36,6 +36,12 @@ export function day(text: string): string | undefined {
   return t.getUTCFullYear() === +y && t.getUTCMonth() === +mo - 1 && t.getUTCDate() === +d ? y + '-' + mo + '-' + d : undefined
 }
 
+/** "2026-12-05" as that day at local midnight (calendars work in local time). */
+export function localDate(iso?: string | null): Date | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '')
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : undefined
+}
+
 export function parseField(field: string, text: string): string | number | null | undefined {
   const s = text.trim()
   if (s === '') return null

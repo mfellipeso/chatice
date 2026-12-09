@@ -1,8 +1,13 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { act, ApiError, list, showError, write } from '../api'
 import { amount } from '../fields'
+import { PiggyBank, Plus } from 'lucide-react'
+import { Button } from '../components/ui/button'
+import { Input } from '../components/ui/input'
+import { Progress } from '../components/ui/progress'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 import { useTr } from '../i18n'
-import { Crumbs, Delete, Field, Icon, Meter, sum, Totals, useTitle } from '../ui'
+import { Crumbs, Delete, Field, sum, Totals, useTitle } from '../ui'
 
 /** Piggy banks: balances, goals, money in and out, and the moves. */
 export function Pots() {
@@ -47,7 +52,7 @@ export function Pots() {
         </div>
         <Totals items={[[t('pots.total'), money(total), total < 0 ? 'warn' : 'ok']]} />
       </section>
-      <section className="block">
+      <section className="page-block">
         <div className="panes two">
           {pots.map((p) => {
             const ctx = { save: (patch: Record<string, unknown>) => write('PATCH', '/pots/' + p.id, patch), draft: false }
@@ -55,12 +60,12 @@ export function Pots() {
             return (
               <section key={p.id} className="pane pot-card" aria-label={p.name}>
                 <h2 className="pane-title">
-                  <Icon name="pot" /> <Field row={p} field="name" ctx={ctx} label={t('pots.name')} placeholder={t('pots.name')} />
+                  <PiggyBank /> <Field row={p} field="name" ctx={ctx} label={t('pots.name')} placeholder={t('pots.name')} />
                 </h2>
                 <p className="pot-balance">{money(p.balance)}</p>
                 {p.target !== null && (
                   <>
-                    <Meter pct={pct} className="save" title={tr.percent(pct)} />
+                    <Progress value={pct * 100} title={tr.percent(pct)} className="*:bg-chart-5" />
                     <p className="pot-line dim">
                       <span>{tr.percent(pct)}</span>
                       <span>
@@ -78,15 +83,15 @@ export function Pots() {
                   </span>
                 </p>
                 <div className="pot-actions">
-                  <form onSubmit={(e) => act(move(p.id)(e))}>
-                    <input name="amount" inputMode="decimal" placeholder={money(0)} aria-label={t('pots.amount')} required />
-                    <button className="primary">
-                      <Icon name="plus" />
+                  <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => act(move(p.id)(e))}>
+                    <Input name="amount" inputMode="decimal" placeholder={money(0)} aria-label={t('pots.amount')} required className="w-34" />
+                    <Button>
+                      <Plus />
                       {t('pots.put')}
-                    </button>
-                    <button name="out" value="true">
+                    </Button>
+                    <Button variant="outline" name="out" value="true">
                       {t('pots.take')}
-                    </button>
+                    </Button>
                   </form>
                   <Delete label={t('ui.delete') + ': ' + p.name} onDelete={() => act(write('DELETE', '/pots/' + p.id))} />
                 </div>
@@ -98,55 +103,53 @@ export function Pots() {
               {t('pots.new')}
             </h2>
             <form className="pot-new" onSubmit={(e) => act(create(e))}>
-              <input name="name" placeholder={t('pots.name_hint')} aria-label={t('pots.name')} required />
-              <input name="target" inputMode="decimal" placeholder={t('pots.goal') + ' (' + money(0) + ')'} aria-label={t('pots.goal')} />
-              <button className="primary">
-                <Icon name="plus" />
+              <Input name="name" placeholder={t('pots.name_hint')} aria-label={t('pots.name')} required />
+              <Input name="target" inputMode="decimal" placeholder={t('pots.goal') + ' (' + money(0) + ')'} aria-label={t('pots.goal')} />
+              <Button>
+                <Plus />
                 {t('ui.new')}
-              </button>
+              </Button>
             </form>
           </section>
         </div>
       </section>
       {moves.length > 0 && (
-        <section className="block">
+        <section className="page-block">
           <section className="pane" aria-labelledby="moves-title">
             <h2 className="pane-title" id="moves-title">
               {t('pots.moves')}
             </h2>
-            <div className="table-wrap">
-              <table className="agenda moves">
-                <thead>
-                  <tr>
-                    <th scope="col" className="day">
-                      {t('pots.date')}
-                    </th>
-                    <th scope="col">{t('pots.pot')}</th>
-                    <th scope="col" className="num">
-                      {t('pots.amount')}
-                    </th>
-                    <th scope="col">
-                      <span className="sr-only">{t('ui.actions')}</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {moves.map((m) => (
-                    <tr key={m.id}>
-                      <td className="day">{tr.date(m.date)}</td>
-                      <th scope="row">
-                        {m.pot}
-                        <span className="move-date">{tr.date(m.date)}</span>
-                      </th>
-                      <td className="num">{m.amount < 0 ? '− ' + money(-m.amount) : '+ ' + money(m.amount)}</td>
-                      <td className="row-actions">
-                        <Delete label={t('pots.undo_move') + ': ' + (m.pot ?? '') + ' ' + money(Math.abs(m.amount))} onDelete={() => act(write('DELETE', '/transactions/' + m.id))} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table className="moves">
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" className="day">
+                    {t('pots.date')}
+                  </TableHead>
+                  <TableHead scope="col">{t('pots.pot')}</TableHead>
+                  <TableHead scope="col" className="text-right">
+                    {t('pots.amount')}
+                  </TableHead>
+                  <TableHead scope="col">
+                    <span className="sr-only">{t('ui.actions')}</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {moves.map((m) => (
+                  <TableRow key={m.id}>
+                    <TableCell className="day dim">{tr.date(m.date)}</TableCell>
+                    <TableHead scope="row" className="w-full">
+                      {m.pot}
+                      <span className="move-date">{tr.date(m.date)}</span>
+                    </TableHead>
+                    <TableCell className="num">{m.amount < 0 ? '− ' + money(-m.amount) : '+ ' + money(m.amount)}</TableCell>
+                    <TableCell className="row-actions">
+                      <Delete label={t('pots.undo_move') + ': ' + (m.pot ?? '') + ' ' + money(Math.abs(m.amount))} onDelete={() => act(write('DELETE', '/transactions/' + m.id))} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </section>
         </section>
       )}

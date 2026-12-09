@@ -2,6 +2,9 @@ import { useRouter, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, ApiError, queryClient, sessionQuery } from '../api'
 import { useTr } from '../i18n'
+import { Button } from '../components/ui/button'
+import { Input } from '../components/ui/input'
+import { Label } from '../components/ui/label'
 import { useTitle } from '../ui'
 
 /** Only a path on this site: never an open redirect. */
@@ -38,13 +41,11 @@ export function Login() {
           </p>
         )}
         <form className="stack" onSubmit={submit}>
-          <label htmlFor="username">{t('login.username')}</label>
-          <input id="username" name="username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required />
-          <label htmlFor="password">{t('login.password')}</label>
-          <input id="password" name="password" type="password" autoComplete="current-password" required />
-          <button type="submit" className="primary">
-            ❯ {t('login.submit')}
-          </button>
+          <Label htmlFor="username">{t('login.username')}</Label>
+          <Input id="username" name="username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required />
+          <Label htmlFor="password">{t('login.password')}</Label>
+          <Input id="password" name="password" type="password" autoComplete="current-password" required />
+          <Button type="submit">❯ {t('login.submit')}</Button>
         </form>
       </div>
     </section>

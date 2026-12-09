@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseField } from './fields.ts'
+import { localDate, parseField } from './fields.ts'
 
 test('amounts typed either way', () => {
   assert.equal(parseField('amount', '12,90'), 12.9)
@@ -19,4 +19,11 @@ test('whole numbers, days, text and blanks', () => {
   assert.equal(parseField('date', '2026-02-30'), undefined)
   assert.equal(parseField('description', '  Pharmacy '), 'Pharmacy')
   assert.equal(parseField('amount', '  '), null)
+})
+
+test('a day as a local date (the calendar works in local time)', () => {
+  const d = localDate('2026-12-05')!
+  assert.deepEqual([d.getFullYear(), d.getMonth(), d.getDate()], [2026, 11, 5])
+  assert.equal(localDate('05/12/2026'), undefined)
+  assert.equal(localDate(null), undefined)
 })

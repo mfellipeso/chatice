@@ -39,7 +39,7 @@ export function Fixed() {
           ]}
         />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="fixed-title">
           <h2 className="pane-title" id="fixed-title">
             {t('fixed.all')} <span className="dim">{fixed.length}</span>

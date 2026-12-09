@@ -3,7 +3,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { queryClient } from './api'
-import './app.css'
+import './theme.css'
 import { router } from './router'
 
 createRoot(document.getElementById('root')!).render(

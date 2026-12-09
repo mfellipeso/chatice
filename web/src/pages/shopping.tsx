@@ -1,8 +1,11 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { act, list, write, type Row } from '../api'
+import { cn } from 'cn'
+import { Check as CheckIcon, PanelRight } from 'lucide-react'
+import { Button } from '../components/ui/button'
 import { useTr } from '../i18n'
-import { Check, Crumbs, cx, Delete, Field, Icon, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
+import { Check, Crumbs, Delete, Field, OpenButton, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
 
 /** Shopping lists, open first: done check, date, name (with "open"), progress and total. */
 export function ListsTable({ lists }: { lists: Row[] }) {
@@ -23,10 +26,12 @@ export function ListsTable({ lists }: { lists: Row[] }) {
       cell: (l, ctx) => (
         <span className="name-cell">
           <Field row={l} field="name" ctx={ctx} label={t('shopping.name')} placeholder={t('shopping.untitled')} className="ink" />
-          <Link className="open-btn" to="/shopping/$id" params={{ id: String(l.id) }}>
-            <Icon name="open" />
-            {t('ui.open')}
-          </Link>
+          <OpenButton>
+            <Link to="/shopping/$id" params={{ id: String(l.id) }}>
+              <PanelRight />
+              {t('ui.open')}
+            </Link>
+          </OpenButton>
         </span>
       ),
     },
@@ -62,7 +67,7 @@ export function Shopping() {
         <Crumbs current={t('shopping.eyebrow')} />
         <h1 className="display">{t('shopping.title')}</h1>
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="lists-title">
           <h2 className="pane-title" id="lists-title">
             {t('shopping.all')} <span className="dim">{lists.length}</span>
@@ -117,16 +122,23 @@ export function ShoppingList() {
       <section className="hero split">
         <div>
           <Crumbs parent={<Link to="/shopping">{t('shopping.title')}</Link>} current={tr.date(l.date)} />
-          <h1 className={cx('display', l.done && 'struck')}>
+          <h1 className={cn('display', l.done && 'struck')}>
             <Field row={l} field="name" ctx={ctx} label={t('shopping.name')} placeholder={t('shopping.untitled')} />
           </h1>
           <div className="list-actions">
             <span className="small-link">
               {t('shopping.date')}: <Field row={l} field="date" ctx={ctx} label={t('shopping.date')} />
             </span>
-            <button type="button" className={cx('small', !l.done && 'primary')} onClick={() => act(save({ done: !l.done }))}>
-              {l.done ? t('shopping.reopen') : '✓ ' + t('shopping.finish')}
-            </button>
+            <Button type="button" size="sm" variant={l.done ? 'outline' : 'default'} onClick={() => act(save({ done: !l.done }))}>
+              {l.done ? (
+                t('shopping.reopen')
+              ) : (
+                <>
+                  <CheckIcon />
+                  {t('shopping.finish')}
+                </>
+              )}
+            </Button>
             <Delete
               label={t('shopping.delete_list')}
               onDelete={() => act(write('DELETE', '/shopping_lists/' + id).then(() => navigate({ to: '/shopping' })))}
@@ -140,7 +152,7 @@ export function ShoppingList() {
           ]}
         />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="items-title">
           <h2 className="pane-title" id="items-title">
             {t('shopping.items')} <span className="dim">{items.length}</span>

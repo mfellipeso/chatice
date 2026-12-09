@@ -1,15 +1,17 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
+import { ChevronDown, Moon, Sun } from 'lucide-react'
 import { useEffect } from 'react'
-import { api, queryClient, sessionQuery, useFailure } from './api'
+import { api, queryClient, sessionQuery } from './api'
+import { Button } from './components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './components/ui/dropdown-menu'
+import { Toaster } from './components/ui/sonner'
 import { adoptLocale, LOCALES, setLocale, useTr } from './i18n'
-import { Icon } from './ui'
 
 /** The layout: header (brand, navigation, language, theme), the page and the footer. */
 export function Shell() {
   const { t } = useTr()
   const session = useQuery(sessionQuery).data
-  const failure = useFailure()
   useEffect(() => {
     if (session?.user) adoptLocale(session.user.locale)
   }, [session])
@@ -32,11 +34,6 @@ export function Shell() {
         </div>
       </header>
       <main>
-        {failure && (
-          <p className="error" role="alert">
-            ✗ {failure}
-          </p>
-        )}
         <Outlet />
       </main>
       <footer className="foot">
@@ -45,6 +42,7 @@ export function Shell() {
         </span>
         <span>v0.1</span>
       </footer>
+      <Toaster position="bottom-right" duration={6000} />
     </div>
   )
 }
@@ -57,8 +55,6 @@ function UserNav({ admin }: { admin: boolean }) {
     queryClient.clear()
     await navigate({ to: '/login' })
   }
-  // A link in the "more" menu closes it.
-  const close = (e: React.MouseEvent) => (e.currentTarget.closest('[popover]') as HTMLElement | null)?.hidePopover()
   return (
     <>
       <Link to="/" activeOptions={{ exact: true }}>
@@ -69,28 +65,29 @@ function UserNav({ admin }: { admin: boolean }) {
       <Link to="/cards">{t('nav.cards')}</Link>
       <Link to="/pots">{t('nav.pots')}</Link>
       {admin && <Link to="/admin">{t('nav.admin')}</Link>}
-      <button type="button" className="linkish more-btn" popoverTarget="more-menu">
-        {t('nav.more')} <Icon name="down" />
-      </button>
-      <div id="more-menu" className="more-menu" popover="auto">
-        <Link to="/balance" onClick={close}>
-          {t('nav.balance')}
-        </Link>
-        <Link to="/fixed" onClick={close}>
-          {t('nav.fixed')}
-        </Link>
-        <Link to="/wishes" onClick={close}>
-          {t('nav.wishes')}
-        </Link>
-        <Link to="/profile" onClick={close}>
-          {t('nav.profile')}
-        </Link>
-        <form>
-          <button type="button" className="linkish" onClick={logout}>
-            {t('nav.logout')}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className="linkish more-btn">
+            {t('nav.more')} <ChevronDown />
           </button>
-        </form>
-      </div>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-44">
+          <DropdownMenuItem asChild>
+            <Link to="/balance">{t('nav.balance')}</Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link to="/fixed">{t('nav.fixed')}</Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link to="/wishes">{t('nav.wishes')}</Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link to="/profile">{t('nav.profile')}</Link>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={logout}>{t('nav.logout')}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   )
 }
@@ -148,25 +145,15 @@ function ThemeToggle() {
     }
   }
   return (
-    <button type="button" className="theme-toggle" onClick={flip}>
+    <Button type="button" variant="outline" size="icon" className="theme-toggle" onClick={flip}>
       <span className="when-light">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-        </svg>
+        <Moon />
         <span className="sr-only">{t('theme.to_dark')}</span>
       </span>
       <span className="when-dark">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
-          <path
-            d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-        </svg>
+        <Sun />
         <span className="sr-only">{t('theme.to_light')}</span>
       </span>
-    </button>
+    </Button>
   )
 }

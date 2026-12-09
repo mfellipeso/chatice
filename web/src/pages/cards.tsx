@@ -1,8 +1,9 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { act, list, write, type Row } from '../api'
+import { PanelRight } from 'lucide-react'
 import { useTr } from '../i18n'
-import { Crumbs, Delete, Field, Icon, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
+import { Crumbs, Delete, Field, OpenButton, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
 
 export function Cards() {
   const tr = useTr()
@@ -19,10 +20,12 @@ export function Cards() {
         <span className="name-cell">
           <Field row={k} field="name" ctx={ctx} label={t('cards.name')} placeholder={t('cards.name')} />
           {!ctx.draft && (
-            <Link className="open-btn" to="/cards/$id" params={{ id: String(k.id) }}>
-              <Icon name="open" />
-              {t('ui.open')}
-            </Link>
+            <OpenButton>
+              <Link to="/cards/$id" params={{ id: String(k.id) }}>
+                <PanelRight />
+                {t('ui.open')}
+              </Link>
+            </OpenButton>
           )}
         </span>
       ),
@@ -44,7 +47,7 @@ export function Cards() {
         <Crumbs current={t('cards.title')} />
         <h1 className="display">{t('cards.title')}</h1>
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="cards-title">
           <h2 className="pane-title" id="cards-title">
             {t('cards.all')} <span className="dim">{cards.length}</span>
@@ -122,7 +125,7 @@ export function Card() {
           ]}
         />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="charges-title">
           <h2 className="pane-title" id="charges-title">
             {t('cards.charges')} <span className="dim">{charges.length}</span>

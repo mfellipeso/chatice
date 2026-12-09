@@ -48,7 +48,9 @@
 ## Web app
 
 - `web/`: Vite, React, TanStack Router (code-based routes in `router.tsx`) and TanStack Query (`api.ts`). Built into `src/internal/web/dist` and embedded with `go:embed`.
-- Native platform first: `<input type="month">`, popovers, view transitions, `color-scheme` for the theme.
+- Components: shadcn/ui (Radix) in `web/src/components/ui`, kept as the shadcn CLI writes them (`npx shadcn@latest add <name>`); restyle through the theme, not by editing them. `theme.css` maps shadcn's variables (`--primary`, `--accent`, `--radius`…) to the `app.css` palette, which switches with `light-dark()` and the `color-scheme` meta (no `.dark` class). Icons: `lucide-react`. Feedback after an action (saved, created, failed) is a `sonner` toast.
+- `app.css` sits in a cascade layer below Tailwind's utilities. Its class names must not be Tailwind utility names (`block`, `fixed`, `hidden`…): both would apply.
+- Native platform where no component covers it: `<input type="month">`, view transitions.
 - Every user-facing string goes through `web/src/locales/*.json` (the bots use `src/internal/i18n/locales`); catalogs must have the same keys.
 
 ## Agent

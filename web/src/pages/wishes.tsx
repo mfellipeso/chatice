@@ -1,7 +1,8 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { list } from '../api'
+import { ExternalLink } from 'lucide-react'
 import { useTr } from '../i18n'
-import { Check, Crumbs, Field, Icon, Rows, sum, Toolbar, Totals, useDrafts, useTitle, type Col } from '../ui'
+import { Check, Crumbs, Field, OpenButton, Rows, sum, Toolbar, Totals, useDrafts, useTitle, type Col } from '../ui'
 
 /** Things someone wants to buy. */
 export function Wishes() {
@@ -24,10 +25,12 @@ export function Wishes() {
         <span className="name-cell">
           <Field row={w} field="link" ctx={ctx} label={t('wishes.link')} placeholder="https://…" className="link-cell" />
           {/^https?:\/\//.test(w.link ?? '') && (
-            <a className="open-btn" href={w.link} target="_blank" rel="noopener noreferrer">
-              <Icon name="external" />
-              {t('ui.open')}
-            </a>
+            <OpenButton>
+              <a href={w.link} target="_blank" rel="noopener noreferrer">
+                <ExternalLink />
+                {t('ui.open')}
+              </a>
+            </OpenButton>
           )}
         </span>
       ),
@@ -43,7 +46,7 @@ export function Wishes() {
         </div>
         <Totals items={[[t('wishes.total'), money(sum(wishes.filter((w) => !w.bought), (w) => w.price ?? 0))]]} />
       </section>
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="wishes-title">
           <h2 className="pane-title" id="wishes-title">
             {t('wishes.all')} <span className="dim">{wishes.length}</span>

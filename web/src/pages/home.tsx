@@ -1,9 +1,19 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { list, view, write } from '../api'
+import { cn } from 'cn'
+import { ArrowDownToLine, Check as CheckIcon, ChevronLeft, ChevronRight, CircleAlert, CreditCard, PiggyBank, Receipt, Repeat, ShoppingCart } from 'lucide-react'
+import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis } from 'recharts'
+import { Button } from '../components/ui/button'
+import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '../components/ui/chart'
+import { Progress } from '../components/ui/progress'
+import { Table, TableBody, TableCell, TableHead, TableRow } from '../components/ui/table'
 import { addMonths, thisMonth, useTr } from '../i18n'
-import { Check, cx, Icon, Meter, useFilters, useTitle } from '../ui'
+import { Check, useFilters, useTitle } from '../ui'
 import { ListsTable } from './shopping'
+
+const FLOW_COLORS: Record<string, string> = { cards: 'var(--c-cards)', bills: 'var(--c-bills)', 'fixed-bills': 'var(--c-fixed)', spend: 'var(--c-spend)', savings: 'var(--c-save)', spare: 'var(--line-strong)' }
+const CATEGORY = { total: { color: 'var(--c-spend)' } } satisfies ChartConfig
 
 type Due = { day: number; kind: string; name: string; amount: number; status: string; id: number }
 type Overview = {
@@ -21,7 +31,8 @@ type Overview = {
 type Report = { total: number; by_category: { category: string; total: number }[] }
 
 const done = (d: Due) => d.status === 'paid' || d.status === 'received'
-const icon = (kind: string) => ({ income: 'in', fixed: 'repeat', card: 'card' })[kind] ?? 'bill'
+const ICONS: Record<string, typeof Receipt> = { income: ArrowDownToLine, fixed: Repeat, card: CreditCard }
+const icon = (kind: string) => ICONS[kind] ?? Receipt
 /** Position of a day on the 1..31 strip, percent. */
 const left = (day: number) => (((day - 0.5) / 31) * 100).toFixed(2) + '%'
 
@@ -55,14 +66,23 @@ export function Home() {
     [
       ['home.flow_cards', 'cards', ov.out.cards],
       ['home.flow_bills', 'bills', ov.out.bills],
-      ['home.flow_fixed', 'fixed', ov.out.fixed],
+      ['home.flow_fixed', 'fixed-bills', ov.out.fixed],
       ['home.flow_spend', 'spend', ov.out.spend],
       ['home.flow_savings', 'savings', ov.out.savings],
       ...(ov.spare > 0 ? [['home.flow_spare', 'spare', ov.spare]] : []),
     ] as [string, string, number][]
-  ).map(([key, cls, value]) => ({ key, cls, value, width: (value / base) * 100, share: ov.income.money_in > 0 ? value / ov.income.money_in : 0 }))
-  const tallest = Math.max(0.01, ...ov.history.flatMap((h) => [h.money_in, h.money_out]))
-  const height = (v: number) => ((v / tallest) * 100).toFixed(1) + '%'
+  ).map(([key, cls, value]) => ({ key, cls, value, share: ov.income.money_in > 0 ? value / ov.income.money_in : 0 }))
+  const flowConfig = Object.fromEntries(flow.map((s) => [s.cls, { label: t(s.key), color: FLOW_COLORS[s.cls] }])) satisfies ChartConfig
+  const histConfig = { money_in: { label: t('home.in'), color: 'var(--c-in)' }, money_out: { label: t('home.out'), color: 'var(--c-out)' } } satisfies ChartConfig
+  const history = ov.history.map((h) => ({ ...h, m: tr.month(h.month).slice(0, 3) }))
+  const categories = report.by_category.map((c) => ({ name: c.category === '-' ? t('home.no_category') : c.category, total: c.total }))
+  const moneyRow = (value: unknown, name: unknown, item: { color?: string }) => (
+    <>
+      <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: item.color }} />
+      <span className="flex-1 text-muted-foreground">{String(name)}</span>
+      <span className="font-medium tabular-nums">{money(Number(value))}</span>
+    </>
+  )
   const due = (kind: string) => ov.agenda.filter((d) => d.kind === kind && !done(d)).reduce((s, d) => s + d.amount, 0)
   const count = (kind: string, status?: string) => ov.agenda.filter((d) => d.kind === kind && (!status || d.status === status)).length
   const late = count('bill', 'late')
@@ -82,13 +102,17 @@ export function Home() {
         </div>
         <div className="month-side">
           <nav className="month-nav" aria-label={t('home.month')}>
-            <Link to="/" search={{ month: addMonths(ov.month, -1) }} aria-label={t('home.prev')}>
-              <Icon name="left" />
-            </Link>
+            <Button asChild variant="ghost" size="icon">
+              <Link to="/" search={{ month: addMonths(ov.month, -1) }} aria-label={t('home.prev')}>
+                <ChevronLeft />
+              </Link>
+            </Button>
             <span>{tr.month(ov.month)}</span>
-            <Link to="/" search={{ month: addMonths(ov.month, 1) }} aria-label={t('home.next')}>
-              <Icon name="right" />
-            </Link>
+            <Button asChild variant="ghost" size="icon">
+              <Link to="/" search={{ month: addMonths(ov.month, 1) }} aria-label={t('home.next')}>
+                <ChevronRight />
+              </Link>
+            </Button>
           </nav>
           <dl className="figures">
             <div>
@@ -111,16 +135,21 @@ export function Home() {
         </div>
       </section>
 
-      <section className="block">
+      <section className="page-block">
         <section className="pane" aria-labelledby="flow-title">
           <h2 className="pane-title" id="flow-title">
             {t('home.flow')}
           </h2>
-          <div className="flow" role="img" aria-label={t('home.flow')}>
-            {flow.map((s) => (
-              <span key={s.cls} className={s.cls} style={{ width: s.width.toFixed(2) + '%' }} title={t(s.key) + ': ' + money(s.value)} />
-            ))}
-          </div>
+          <ChartContainer config={flowConfig} className="aspect-auto h-7 w-full overflow-hidden rounded-sm" role="img" aria-label={t('home.flow')}>
+            <BarChart data={[Object.fromEntries(flow.map((s) => [s.cls, s.value]))]} layout="vertical" margin={{ top: 0, right: 0, bottom: 0, left: 0 }} barCategoryGap={0}>
+              <XAxis type="number" hide domain={[0, base]} />
+              <YAxis type="category" hide />
+              <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel formatter={(v, n, item) => moneyRow(v, flowConfig[String(n)]?.label ?? n, item)} />} />
+              {flow.map((s) => (
+                <Bar key={s.cls} dataKey={s.cls} stackId="flow" fill={'var(--color-' + s.cls + ')'} />
+              ))}
+            </BarChart>
+          </ChartContainer>
           <ul className="flow-legend">
             {flow.map((s) => (
               <li key={s.cls}>
@@ -141,7 +170,7 @@ export function Home() {
       <nav className="stats" aria-label={t('home.panel')}>
         <Link className="stat" to="/shopping">
           <span className="label">
-            <Icon name="cart" />
+            <ShoppingCart />
             {t('home.market')}
           </span>
           <span className="value">{missing}</span>
@@ -151,7 +180,7 @@ export function Home() {
         </Link>
         <Link className="stat" to="/cards">
           <span className="label">
-            <Icon name="card" />
+            <CreditCard />
             {t('home.cards')}
           </span>
           <span className="value">{money(ov.out.cards)}</span>
@@ -161,14 +190,14 @@ export function Home() {
         </Link>
         <Link className="stat" to="/transactions" search={{ status: 'bill', month: ov.month }}>
           <span className="label">
-            <Icon name="bill" />
+            <Receipt />
             {t('home.bills')}
           </span>
           <span className="value">{money(due('bill'))}</span>
-          <span className={cx('sub', late > 0 && 'late')}>
+          <span className={cn('sub', late > 0 && 'late')}>
             {late > 0 ? (
               <>
-                <Icon name="alert" />
+                <CircleAlert />
                 {t('home.late_n')} {late}
               </>
             ) : (
@@ -178,7 +207,7 @@ export function Home() {
         </Link>
         <Link className="stat" to="/fixed" search={{ month: ov.month }}>
           <span className="label">
-            <Icon name="repeat" />
+            <Repeat />
             {t('home.fixed')}
           </span>
           <span className="value">{money(due('fixed'))}</span>
@@ -188,37 +217,22 @@ export function Home() {
         </Link>
       </nav>
 
-      <section className="block">
+      <section className="page-block">
         <div className="panes two">
           <section className="pane" aria-labelledby="hist-title">
             <h2 className="pane-title" id="hist-title">
               {t('home.history')}
             </h2>
-            <p className="chart-legend">
-              <span>
-                <i className="in" />
-                {t('home.in')}
-              </span>
-              <span>
-                <i className="out" />
-                {t('home.out')}
-              </span>
-            </p>
-            <div className="history" role="img" aria-label={t('home.history')}>
-              {ov.history.map((h, i) => (
-                <div key={h.month} className={cx('h-col', i === ov.history.length - 1 && 'now')}>
-                  <div className="pair">
-                    <span className="in" style={{ height: height(h.money_in) }} title={h.month + ' · ' + t('home.in') + ' ' + money(h.money_in)} />
-                    <span
-                      className={cx('out', h.money_out > h.money_in && 'over')}
-                      style={{ height: height(h.money_out) }}
-                      title={h.month + ' · ' + t('home.out') + ' ' + money(h.money_out)}
-                    />
-                  </div>
-                  <span className="m">{tr.month(h.month).slice(0, 3)}</span>
-                </div>
-              ))}
-            </div>
+            <ChartContainer config={histConfig} className="aspect-auto h-60 w-full" role="img" aria-label={t('home.history')}>
+              <BarChart data={history} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
+                <CartesianGrid vertical={false} />
+                <XAxis dataKey="m" tickLine={false} axisLine={false} tickMargin={8} />
+                <ChartTooltip cursor={false} content={<ChartTooltipContent formatter={(v, n, item) => moneyRow(v, histConfig[n as keyof typeof histConfig]?.label ?? n, item)} />} />
+                <ChartLegend verticalAlign="top" content={<ChartLegendContent />} />
+                <Bar dataKey="money_in" fill="var(--color-money_in)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="money_out" fill="var(--color-money_out)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ChartContainer>
           </section>
 
           <section className="pane" aria-labelledby="cat-title">
@@ -228,17 +242,16 @@ export function Home() {
             {report.by_category.length === 0 ? (
               <p className="dim empty">└ {t('home.no_expenses')}</p>
             ) : (
-              <ul className="bars">
-                {report.by_category.map((c) => (
-                  <li key={c.category} title={c.category + ': ' + money(c.total)}>
-                    <span className="name">{c.category === '-' ? t('home.no_category') : c.category}</span>
-                    <span className="bar" aria-hidden="true">
-                      <span style={{ width: ((c.total / report.total) * 100).toFixed(1) + '%' }} />
-                    </span>
-                    <span className="num">{money(c.total)}</span>
-                  </li>
-                ))}
-              </ul>
+              <ChartContainer config={CATEGORY} className="aspect-auto w-full" style={{ height: categories.length * 36 }} role="img" aria-label={t('home.by_category')}>
+                <BarChart data={categories} layout="vertical" margin={{ top: 0, right: 96, bottom: 0, left: 0 }}>
+                  <XAxis type="number" hide />
+                  <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={110} />
+                  <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel formatter={(v, _n, item) => moneyRow(v, item.payload.name, item)} />} />
+                  <Bar dataKey="total" fill="var(--color-total)" radius={4} barSize={12}>
+                    <LabelList dataKey="total" position="right" offset={8} className="fill-foreground tabular-nums" formatter={(v: unknown) => money(Number(v))} />
+                  </Bar>
+                </BarChart>
+              </ChartContainer>
             )}
           </section>
 
@@ -263,32 +276,35 @@ export function Home() {
                     <span key={d.kind + d.id} className={'dot ' + d.status} style={{ left: left(d.day) }} title={d.day + ' · ' + d.name + ' ' + money(d.amount)} />
                   ))}
                 </div>
-                <table className="agenda">
-                  <tbody>
-                    {ov.agenda.map((d) => (
-                      <tr key={d.kind + d.id} className={cx(d.status, done(d) && 'done')}>
-                        <td className="day">{String(d.day).padStart(2, '0')}</td>
-                        <th scope="row">
-                          <span className="what">
-                            <Icon name={icon(d.kind)} />
-                            {d.name}
-                          </span>
-                        </th>
-                        <td className={cx('num', d.kind === 'income' && 'in')}>
-                          {d.kind === 'income' && '+ '}
-                          {money(d.amount)}
-                        </td>
-                        <td className="check-cell">
-                          <Check checked={done(d)} label={d.name + ': ' + t('status.' + d.status)} onToggle={() => pay(d, ov.month)} />
-                        </td>
-                        <td className="state">
-                          {d.status === 'late' ? <Icon name="alert" /> : done(d) && <Icon name="check" />}
-                          {t('status.' + d.status)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <Table className="agenda">
+                  <TableBody>
+                    {ov.agenda.map((d) => {
+                      const Kind = icon(d.kind)
+                      return (
+                        <TableRow key={d.kind + d.id} className={cn(d.status, done(d) && 'done')}>
+                          <TableCell className="day">{String(d.day).padStart(2, '0')}</TableCell>
+                          <TableHead scope="row" className="font-normal">
+                            <span className="what">
+                              <Kind />
+                              {d.name}
+                            </span>
+                          </TableHead>
+                          <TableCell className={cn('num', d.kind === 'income' && 'in')}>
+                            {d.kind === 'income' && '+ '}
+                            {money(d.amount)}
+                          </TableCell>
+                          <TableCell className="check-cell">
+                            <Check checked={done(d)} label={d.name + ': ' + t('status.' + d.status)} onToggle={() => pay(d, ov.month)} />
+                          </TableCell>
+                          <TableCell className="state">
+                            {d.status === 'late' ? <CircleAlert /> : done(d) && <CheckIcon />}
+                            {t('status.' + d.status)}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
               </>
             )}
           </section>
@@ -314,7 +330,7 @@ export function Home() {
                       </p>
                       {c.limit !== null ? (
                         <>
-                          <Meter pct={pct} title={money(c.used) + ' / ' + money(c.limit)} />
+                          <Progress value={pct * 100} title={money(c.used) + ' / ' + money(c.limit)} className="*:bg-chart-1" />
                           <p className="line">
                             <span>
                               {t('home.used')} {money(c.used)} · {tr.percent(pct)} {t('home.of_limit')}
@@ -361,13 +377,13 @@ export function Home() {
                     <li key={p.id}>
                       <p className="head">
                         <strong>
-                          <Icon name="pot" /> {p.name}
+                          <PiggyBank /> {p.name}
                         </strong>
                         <span className="bill">{money(p.balance)}</span>
                       </p>
                       {p.target !== null && (
                         <>
-                          <Meter pct={pct} className="save" />
+                          <Progress value={pct * 100} className="*:bg-chart-5" />
                           <p className="line">
                             <span>
                               {tr.percent(pct)} {t('pots.of_goal')} {money(p.target)}
@@ -384,7 +400,7 @@ export function Home() {
         </div>
       </section>
 
-      <section className="block">
+      <section className="page-block">
         <p className="section-head">
           <span>{t('home.shopping')}</span>
           <Link to="/shopping">{t('shopping.see_all')} →</Link>

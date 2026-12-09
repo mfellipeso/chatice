@@ -1,5 +1,5 @@
 import { QueryCache, QueryClient, queryOptions } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
 
 // The browser holds no tokens: the Go server (a BFF) keeps the session in an HttpOnly cookie,
 // so every call is a same-origin fetch.
@@ -114,23 +114,9 @@ export function glide<T>(change: () => Promise<T>): Promise<T> {
   })
 }
 
-// One error line for changes made outside a cell (cells show their own).
-let failure = ''
-const listeners = new Set<() => void>()
-let timer: number | undefined
-
+/** One error toast for changes made outside a cell (cells show their own). */
 export function showError(message: string) {
-  failure = message
-  listeners.forEach((l) => l())
-  clearTimeout(timer)
-  timer = setTimeout(() => showError(''), 6000)
-}
-
-export function useFailure() {
-  return useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => failure,
-  )
+  toast.error(message)
 }
 
 /** Runs a change, showing its error. */
