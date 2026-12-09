@@ -1,20 +1,30 @@
 // Command chatice runs the household finance app: web, API, MCP and the Telegram bot.
 //
 //	chatice                     serve everything
+//	chatice chat <username>     talk to the agent from the terminal as that user
 //	chatice migrate [status|up|down]
 //	chatice sql < patch.sql     run SQL with seal(x) and mac(x)
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"slices"
+	"time"
 
+	"chatice/src/internal/agent"
 	"chatice/src/internal/config"
 	"chatice/src/internal/crypto"
 	"chatice/src/internal/database"
+	"chatice/src/internal/domain"
+	"chatice/src/internal/logging"
+	"chatice/src/internal/repository"
+	"chatice/src/internal/service"
 )
 
 func main() {
@@ -38,6 +48,12 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		return migrate(ctx, cfg.DBPath, args[1:])
 	case "sql":
 		return patch(cfg.DBPath, os.Stdin)
+	case "chat":
+		if len(args) != 2 {
+			return errors.New("usage: chatice chat <username>")
+		}
+
+		return chat(ctx, cfg, args[1])
 	}
 
 	return fmt.Errorf("unknown command: %s", command)
@@ -91,4 +107,40 @@ func patch(path string, in io.Reader) error {
 	_, err = db.Exec(string(sql))
 
 	return err
+}
+
+// chat talks to the agent from the terminal as a household user, one message per line.
+func chat(ctx context.Context, cfg config.Config, username string) error {
+	defer logging.Init(cfg.LogDir, cfg.Env).Close()
+	db, err := database.Open(ctx, cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	users, err := repository.NewAccounts(db).Users(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(users, func(u domain.User) bool { return u.Username == username })
+	if i < 0 {
+		return fmt.Errorf("no user named %s", username)
+	}
+	household := service.NewHousehold(repository.NewHousehold(db))
+	a := agent.New(service.NewTools(household), service.NewMemory(repository.NewMemory(db)), llm(cfg))
+	lines := bufio.NewScanner(os.Stdin)
+	for lines.Scan() {
+		turn, err := a.Handle(ctx, agent.Request{Chat: "cli", Sender: users[i], Text: lines.Text()})
+		if err != nil {
+			fmt.Println("!", err)
+
+			continue
+		}
+		fmt.Println(">", turn.Reply)
+	}
+
+	return lines.Err()
+}
+
+func llm(cfg config.Config) agent.LLM {
+	return agent.LLM{BaseURL: cfg.OllamaBaseURL, APIKey: cfg.OllamaAPIKey, Model: cfg.OllamaModel, HTTP: &http.Client{Timeout: 5 * time.Minute}}
 }

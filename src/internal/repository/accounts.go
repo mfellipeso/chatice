@@ -96,14 +96,26 @@ func (a *Accounts) UpdateProfile(ctx context.Context, id int64, name, locale str
 	return a.exec(ctx, "UPDATE users SET display_name = ?, locale = ? WHERE id = ?", name, locale, id)
 }
 
-// DeleteUser removes the user and everything private to them: the chat accounts they shared,
-// and (by cascade) contacts, sessions and OAuth grants. Household records stay.
-func (a *Accounts) DeleteUser(ctx context.Context, id int64) error {
+// DeleteUser removes the user and everything private to them: their private conversations
+// (keyed like their chat accounts), the memory and notes of scopeKey (their private scope), the
+// chat accounts they shared and (by cascade) contacts, sessions and OAuth grants. Household
+// records stay.
+func (a *Accounts) DeleteUser(ctx context.Context, id int64, scopeKey string) error {
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	for query, arg := range map[string]any{
+		"DELETE FROM conversation WHERE chat IN (SELECT chat_key FROM contacts WHERE user_id = ?)":         id,
+		"DELETE FROM conversation_summary WHERE chat IN (SELECT chat_key FROM contacts WHERE user_id = ?)": id,
+		"DELETE FROM memories WHERE scope = ?":                                                             scopeKey,
+		"DELETE FROM notes WHERE scope = ?":                                                                scopeKey,
+	} {
+		if _, err := tx.ExecContext(ctx, query, arg); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM chat_shares WHERE EXISTS (SELECT 1 FROM contacts k
 		WHERE k.user_id = ?1 AND k.channel = chat_shares.channel
 		AND (k.phone_key = chat_shares.phone_key OR k.chat_key = chat_shares.chat_key))`, id); err != nil {

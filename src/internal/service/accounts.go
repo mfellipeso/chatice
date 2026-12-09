@@ -121,8 +121,11 @@ func (a *Accounts) Authenticate(ctx context.Context, username, password string) 
 	return u, nil
 }
 
-// DeleteUser removes the user and everything private to them; household records stay.
-func (a *Accounts) DeleteUser(ctx context.Context, id int64) error { return a.repo.DeleteUser(ctx, id) }
+// DeleteUser removes the user and everything private to them (private chats with the agent,
+// private memory and notes included); household records stay.
+func (a *Accounts) DeleteUser(ctx context.Context, id int64) error {
+	return a.repo.DeleteUser(ctx, id, crypto.MAC(UserScope(id)))
+}
 
 // StartSession opens a session for hours and returns the opaque token for the cookie.
 func (a *Accounts) StartSession(ctx context.Context, s domain.Subject, hours int) (string, error) {

@@ -425,13 +425,24 @@ func TestAChatAccountBelongsToOneUser(t *testing.T) {
 	}
 }
 
-func TestDeletingAUserRemovesTheirContactsSharesAndSessions(t *testing.T) {
+func TestDeletingAUserRemovesTheirContactsSharesSessionsAndPrivateMemory(t *testing.T) {
 	k := newAccounts(t)
 	ana := k.user("ana", "Ana")
 	k.setPhone(ana.ID, "5511987654321")
 	k.ShareChat(k.ctx, domain.Telegram, "5511987654321", "777001")
 	k.LinkedChat(k.ctx, ana.ID, domain.Telegram)
 	k.StartSession(k.ctx, domain.Subject{UserID: ana.ID}, 1)
+	mem := service.NewMemory(repository.NewMemory(k.db))
+	private, group := service.UserScope(ana.ID), service.GroupScope("group-1")
+	for _, chat := range []string{"777001", "group-1"} { // her private chat is her account
+		mem.Append(k.ctx, chat, domain.Said{Role: "user", Content: "Ana: hi"})
+		mem.Compact(k.ctx, chat, 5, "summary")
+	}
+	for _, scope := range []string{private, group} {
+		mem.WriteNote(k.ctx, scope, "people", "# People")
+		mem.Write(k.ctx, scope, "- [[people]]")
+	}
+
 	if err := k.DeleteUser(k.ctx, ana.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -444,5 +455,15 @@ func TestDeletingAUserRemovesTheirContactsSharesAndSessions(t *testing.T) {
 	}
 	if err := k.DeleteUser(k.ctx, ana.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal("already gone", err)
+	}
+	for _, table := range []string{"conversation", "conversation_summary", "memories", "notes"} {
+		var n int
+		k.db.QueryRow("SELECT count(*) FROM " + table).Scan(&n)
+		if n != 1 {
+			t.Errorf("%d rows in %s, want only the group's", n, table)
+		}
+	}
+	if m, _ := mem.Read(k.ctx, group); m != "- [[people]]" {
+		t.Error("the group keeps its memory", m)
 	}
 }
