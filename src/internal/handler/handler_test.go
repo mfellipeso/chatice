@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -52,6 +53,19 @@ type kit struct {
 	accounts *service.Accounts
 	oauth    *service.OAuth
 	chat     *chat.Service
+	settings *service.Settings
+	fake     *fakes
+}
+
+// fakes stand in for the AI check and the Bot API.
+type fakes struct {
+	// ai is the one the agent uses; checked the last one asked a question.
+	ai      domain.AI
+	checked domain.AI
+	aiErr   error
+	tgErr   error
+	// token is what the bot runs with; "" when stopped.
+	token string
 }
 
 func newKit(t *testing.T, publicURL string) kit {
@@ -64,11 +78,31 @@ func newKit(t *testing.T, publicURL string) kit {
 	accounts := service.NewAccounts(repository.NewAccounts(db))
 	oauth := service.NewOAuth(repository.NewOAuth(db))
 	c := chat.New(noAgent{}, accounts, nil)
+	settings := service.NewSettings(repository.NewSettings(db))
+	f := &fakes{}
 	app := fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}, "assets/app-1a2b.js": {Data: []byte("js")}}
-	h := handler.New(handler.Deps{Accounts: accounts, OAuth: oauth, Chat: c, AdminPassword: "admin-pass", PublicURL: publicURL, App: app,
-		Tools: service.NewTools(service.NewHousehold(repository.NewHousehold(db)))})
+	h := handler.New(handler.Deps{Accounts: accounts, OAuth: oauth, Chat: c, Settings: settings, PublicURL: publicURL, App: app,
+		Tools: service.NewTools(service.NewHousehold(repository.NewHousehold(db))),
+		CheckAI: func(_ context.Context, ai domain.AI) error {
+			f.checked = ai
 
-	return kit{t, h, accounts, oauth, c}
+			return f.aiErr
+		},
+		UseAI: func(ai domain.AI) error {
+			f.ai = ai
+
+			return nil
+		},
+		UseTelegram: func(_ context.Context, token string) (string, error) {
+			if f.tgErr != nil {
+				return "", f.tgErr
+			}
+			f.token = token
+
+			return "chatice_bot", nil
+		}})
+
+	return kit{t, h, accounts, oauth, c, settings, f}
 }
 
 // req is a request; body is JSON unless it is a string (sent as a form).
@@ -133,6 +167,16 @@ func (k kit) member(username, name string) (domain.User, string) {
 	}
 
 	return u, k.login(username, "password-"+username)
+}
+
+// admin runs the first-visit setup and returns the admin's cookie.
+func (k kit) admin() string {
+	k.t.Helper()
+	w := k.send(req{method: "POST", path: "/api/setup", body: obj{"username": "root", "display_name": "Root", "locale": "en", "password": "password-root"}})
+	expect(k.t, w, http.StatusCreated)
+	c := w.Result().Cookies()[0]
+
+	return c.Name + "=" + c.Value
 }
 
 func (k kit) login(username, password string) string {
@@ -314,22 +358,42 @@ func TestPasswordChangeRequiresTheCurrentPassword(t *testing.T) {
 	k.login("ana", "brand-new-pass")
 }
 
-func TestAdminCreatesAndDeletesUsers(t *testing.T) {
+func TestTheFirstVisitSetsUpTheAdminOnce(t *testing.T) {
 	k := newKit(t, "https://chatice.example")
-	_, user := k.member("ana", "Ana")
-	expect(t, k.send(req{method: "POST", path: "/api/admin/login", body: obj{"password": "wrong"}}), http.StatusUnauthorized)
-	w := k.send(req{method: "POST", path: "/api/admin/login", body: obj{"password": "admin-pass"}})
-	expect(t, w, http.StatusNoContent)
-	admin := strings.Split(w.Header().Get("Set-Cookie"), ";")[0]
-	if who := expect(t, k.send(req{method: "GET", path: "/api/session", cookie: admin}), http.StatusOK); who["admin"] != true {
+	if s := expect(t, k.send(req{method: "GET", path: "/api/setup"}), http.StatusOK); s["needed"] != true {
+		t.Fatal(s)
+	}
+	short := obj{"username": "root", "display_name": "Root", "locale": "en", "password": "short"}
+	expect(t, k.send(req{method: "POST", path: "/api/setup", body: short}), http.StatusUnprocessableEntity)
+	admin := k.admin()
+	who := expect(t, k.send(req{method: "GET", path: "/api/session", cookie: admin}), http.StatusOK)
+	if u, _ := who["user"].(obj); u["admin"] != true || u["username"] != "root" {
 		t.Fatal(who)
 	}
-	expect(t, k.send(req{method: "GET", path: "/api/admin/users", cookie: user}), http.StatusForbidden)
-	expect(t, k.send(req{method: "GET", path: "/api/shopping_items", cookie: admin}), http.StatusUnauthorized)
+	if s := expect(t, k.send(req{method: "GET", path: "/api/setup"}), http.StatusOK); s["needed"] != false {
+		t.Fatal(s)
+	}
+	again := obj{"username": "eve", "display_name": "Eve", "locale": "en", "password": "password-eve"}
+	expect(t, k.send(req{method: "POST", path: "/api/setup", body: again}), http.StatusConflict)
+}
 
+func TestOnlyAdminsReachTheAdminArea(t *testing.T) {
+	k := newKit(t, "https://chatice.example")
+	admin := k.admin()
+	_, user := k.member("ana", "Ana")
+	expect(t, k.send(req{method: "GET", path: "/api/admin/users"}), http.StatusUnauthorized)
+	expect(t, k.send(req{method: "GET", path: "/api/admin/users", cookie: user}), http.StatusForbidden)
+	expect(t, k.send(req{method: "GET", path: "/api/admin/settings", cookie: user}), http.StatusForbidden)
+	expect(t, k.send(req{method: "GET", path: "/api/admin/users", cookie: admin}), http.StatusOK)
+	expect(t, k.send(req{method: "GET", path: "/api/shopping_items", cookie: admin}), http.StatusOK)
+}
+
+func TestAdminCreatesAndDeletesUsers(t *testing.T) {
+	k := newKit(t, "https://chatice.example")
+	admin := k.admin()
 	bob := obj{"username": "bob", "display_name": "Bob", "locale": "en", "pronouns": "he", "password": "password-bob", "telegram": "11912345678"}
 	created := expect(t, k.send(req{method: "POST", path: "/api/admin/users", body: bob, cookie: admin}), http.StatusCreated)
-	if created["pronouns"] != "he" {
+	if created["pronouns"] != "he" || created["admin"] != false {
 		t.Fatal("the reply is the user as saved:", created)
 	}
 	expect(t, k.send(req{method: "POST", path: "/api/admin/users", body: bob, cookie: admin}), http.StatusConflict)
@@ -337,7 +401,7 @@ func TestAdminCreatesAndDeletesUsers(t *testing.T) {
 	expect(t, k.send(req{method: "POST", path: "/api/admin/users", body: short, cookie: admin}), http.StatusUnprocessableEntity)
 	var members []obj
 	json.Unmarshal(k.send(req{method: "GET", path: "/api/admin/users", cookie: admin}).Body.Bytes(), &members)
-	if len(members) != 2 || members[1]["username"] != "bob" || len(members[1]["contacts"].([]any)) != 1 {
+	if len(members) != 2 || members[0]["username"] != "bob" || len(members[0]["contacts"].([]any)) != 1 {
 		t.Fatal("no half-made carol; bob with his phone:", members)
 	}
 	bobCookie := k.login("bob", "password-bob")
@@ -345,13 +409,79 @@ func TestAdminCreatesAndDeletesUsers(t *testing.T) {
 	expect(t, k.send(req{method: "DELETE", path: path, cookie: admin}), http.StatusNoContent)
 	expect(t, k.send(req{method: "DELETE", path: path, cookie: admin}), http.StatusNotFound)
 	expect(t, k.send(req{method: "GET", path: "/api/session", cookie: bobCookie}), http.StatusUnauthorized)
+	expect(t, k.send(req{method: "DELETE", path: fmt.Sprintf("/api/admin/users/%v", members[1]["id"]), cookie: admin}), http.StatusConflict)
 }
 
-func TestTheAdminAreaIsOffWithoutAPassword(t *testing.T) {
+func TestTheAdminSetsTheAIAndTheBotTokenWhichAreNeverShown(t *testing.T) {
 	k := newKit(t, "https://chatice.example")
-	k.h = handler.New(handler.Deps{Accounts: k.accounts, OAuth: k.oauth, Chat: k.chat, PublicURL: "https://chatice.example", App: fstest.MapFS{},
-		Tools: service.NewTools(nil)})
-	expect(t, k.send(req{method: "POST", path: "/api/admin/login", body: obj{"password": ""}}), http.StatusServiceUnavailable)
+	admin := k.admin()
+	s := expect(t, k.send(req{method: "GET", path: "/api/admin/settings", cookie: admin}), http.StatusOK)
+	providers, _ := s["providers"].([]any)
+	if len(providers) == 0 || providers[0].(obj)["id"] != "ollama" || len(s["ais"].([]any)) != 0 || s["telegram"].(obj)["token_hint"] != "" {
+		t.Fatal(s)
+	}
+	defaultModel := providers[0].(obj)["model"]
+
+	k.fake.aiErr = errors.New("unauthorized")
+	expect(t, k.send(req{method: "POST", path: "/api/admin/ais", cookie: admin, body: obj{"provider": "ollama", "api_key": "bad"}}), http.StatusUnprocessableEntity)
+	if ais, _ := k.settings.AIs(ctx); len(ais.List) != 0 {
+		t.Fatal("an AI that did not answer is not kept:", ais)
+	}
+	k.fake.aiErr = nil
+	key := "sk-0f3c9a7be21d4c55a1e2-8R6R"
+	expect(t, k.send(req{method: "POST", path: "/api/admin/ais", cookie: admin, body: obj{"provider": "ollama", "api_key": key}}), http.StatusOK)
+	if k.fake.ai.Model != defaultModel || k.fake.ai.APIKey != key {
+		t.Fatal("the first AI is checked and used; a blank model is the provider's default:", k.fake.ai)
+	}
+	expect(t, k.send(req{method: "POST", path: "/api/admin/ais", cookie: admin, body: obj{"provider": "ollama", "model": "qwen", "api_key": "sk-other-key-1234567"}}), http.StatusOK)
+	if k.fake.ai.Model != defaultModel || k.fake.checked.Model != "qwen" {
+		t.Fatal("another AI is checked but the agent keeps the active one:", k.fake.ai, k.fake.checked)
+	}
+	w := k.send(req{method: "GET", path: "/api/admin/settings", cookie: admin})
+	s = expect(t, w, http.StatusOK)
+	ais := s["ais"].([]any)
+	first, second := ais[0].(obj), ais[1].(obj)
+	if first["active"] != true || second["active"] != false || first["key_hint"] != "8R6R" || strings.Contains(w.Body.String(), key) {
+		t.Fatal(w.Body)
+	}
+	expect(t, k.send(req{method: "PUT", path: "/api/admin/ais/active", body: obj{"id": second["id"]}, cookie: admin}), http.StatusOK)
+	if k.fake.ai.Model != "qwen" {
+		t.Fatal("marking an AI switches the agent to it:", k.fake.ai)
+	}
+	expect(t, k.send(req{method: "DELETE", path: fmt.Sprintf("/api/admin/ais/%v", second["id"]), cookie: admin}), http.StatusConflict)
+	expect(t, k.send(req{method: "DELETE", path: fmt.Sprintf("/api/admin/ais/%v", first["id"]), cookie: admin}), http.StatusOK)
+	expect(t, k.send(req{method: "PUT", path: "/api/admin/ais/active", body: obj{"id": 99}, cookie: admin}), http.StatusNotFound)
+	expect(t, k.send(req{method: "POST", path: "/api/admin/ais", cookie: admin, body: obj{"provider": "nope", "api_key": "x"}}), http.StatusUnprocessableEntity)
+
+	k.fake.tgErr = errors.New("telegram error: Unauthorized")
+	expect(t, k.send(req{method: "PUT", path: "/api/admin/telegram", cookie: admin, body: obj{"token": "BAD"}}), http.StatusUnprocessableEntity)
+	k.fake.tgErr = nil
+	expect(t, k.send(req{method: "PUT", path: "/api/admin/telegram", cookie: admin, body: obj{"token": " "}}), http.StatusUnprocessableEntity)
+	token := "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"
+	expect(t, k.send(req{method: "PUT", path: "/api/admin/telegram", cookie: admin, body: obj{"token": token}}), http.StatusOK)
+	w = k.send(req{method: "GET", path: "/api/admin/settings", cookie: admin})
+	tg := expect(t, w, http.StatusOK)["telegram"].(obj)
+	if tg["token_hint"] != "Dsaw" || tg["bot"] != "chatice_bot" || tg["enabled"] != true || strings.Contains(w.Body.String(), token) {
+		t.Fatal(w.Body)
+	}
+	if k.fake.token != token {
+		t.Fatal("the bot runs with the new token:", k.fake.token)
+	}
+
+	expect(t, k.send(req{method: "PUT", path: "/api/admin/telegram/enabled", cookie: admin, body: obj{"enabled": false}}), http.StatusOK)
+	if bot, _ := k.settings.Telegram(ctx); !bot.Off || bot.Token != token || k.fake.token != "" {
+		t.Fatal("switched off: the bot stops, the token stays:", bot, k.fake.token)
+	}
+	tg = expect(t, k.send(req{method: "PUT", path: "/api/admin/telegram/enabled", cookie: admin, body: obj{"enabled": true}}), http.StatusOK)["telegram"].(obj)
+	if tg["enabled"] != true || k.fake.token != token {
+		t.Fatal("switched back on with the saved token:", tg, k.fake.token)
+	}
+}
+
+func TestTheBotSwitchNeedsAToken(t *testing.T) {
+	k := newKit(t, "https://chatice.example")
+	admin := k.admin()
+	expect(t, k.send(req{method: "PUT", path: "/api/admin/telegram/enabled", cookie: admin, body: obj{"enabled": true}}), http.StatusConflict)
 }
 
 func TestTheAppIsServedForEveryOtherPath(t *testing.T) {

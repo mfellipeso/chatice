@@ -12,10 +12,10 @@
   - `mise run web` - Vite dev server with hot reload, `/api` proxied to the Go server
   - `mise run build` - web app into `src/internal/web/dist` (embedded) and `bin/chatice`
   - `mise run chat <username>` - talk to the agent in the terminal, without Telegram
-  - `mise run evals` - agent evals against the real model (costs API calls)
+  - `mise run evals` - agent evals against the AI set in `/admin` of the database at `DB_PATH` (costs API calls)
   - `mise run migrate -- [status|up|down]` - goose migrations in `src/internal/database/migrations`
-- Secrets live in `.env` (git-ignored), loaded by mise. Never commit it.
-- Smoke runs use their own `DB_PATH` and a blank `TELEGRAM_BOT_TOKEN`: the shell may export the live token.
+- `.env` (git-ignored, loaded by mise; see `.env.example`) holds `DB_KEY` and plain settings. Never commit it. The AI's API key and the bot token are set in `/admin` and stored sealed in the database.
+- Smoke runs use their own `DB_PATH`, so they never poll the real bot.
 
 ## Architecture
 
@@ -27,7 +27,7 @@
 | Domain | `domain` | Types every layer speaks (tool inputs and outputs, users, months). No I/O. |
 | Repository | `database`, `repository` | SQLite and migrations; tables, queries and row mapping. No business rules. |
 | Service | `service` | Rules and orchestration: accounts, household, memory, OAuth and `Tools`, the single operation registry. |
-| Agent | `agent` | Prompt, Ollama tool loop, per-chat history and compaction. |
+| Agent | `agent` | Prompt, tool loop, per-chat history and compaction; `Model` and the `Providers` catalog (Ollama first). |
 | Chat | `chat` | The API every channel goes through: who the sender is, whether to answer, the reply; confirmation codes. |
 | Channels | `telegram` | Transport only: receive, identify the sender, call `chat`, send. A new channel (WhatsApp) implements the same `chat` contracts. |
 | HTTP | `handler`, `web` | Decode, call a service, encode. JSON API, OAuth, MCP and the embedded web app. |
@@ -41,7 +41,8 @@
 ## HTTP and auth
 
 - Backend-for-Frontend (RFC 10017): the browser holds an HttpOnly, SameSite=Strict session cookie (`__Host-` when `PUBLIC_URL` is https) and no tokens; sessions are stored server-side as SHA-256. `http.CrossOriginProtection` guards state-changing requests.
-- `/admin` is not a user: one password from `ADMIN_PASSWORD` (blank disables it). Only the admin registers users; no self sign-up.
+- Admins are household users with `users.admin`. The first visit to an app without one goes to `/admin/setup`, which makes it (once, atomically). Only admins register users; no self sign-up.
+- `/admin` also sets the AI and the bot token (`settings` table, sealed). A new AI is checked with a short question (`agent.Check`) and a token with `getMe` before they are kept; the agent and the bot switch without a restart.
 - `/mcp` (go-sdk) takes an OAuth bearer token: metadata (RFC 8414, RFC 9728), dynamic client registration (RFC 7591), authorization code + PKCE S256, rotating refresh tokens. Requests run as the user who approved the consent page; `PUBLIC_URL` is the issuer.
 
 ## Web app

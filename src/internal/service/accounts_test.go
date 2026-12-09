@@ -116,6 +116,36 @@ func TestUsernamesAreUniqueAndNamesRequired(t *testing.T) {
 	}
 }
 
+func TestSetupMakesTheFirstAdminOnlyOnce(t *testing.T) {
+	k := newAccounts(t)
+	k.user("ana", "Ana") // a member is no admin: setup is still needed
+	if needed, err := k.NeedsSetup(k.ctx); err != nil || !needed {
+		t.Fatal(needed, err)
+	}
+	if _, err := k.Setup(k.ctx, domain.NewUser{Username: "root", DisplayName: "Root", Locale: "en"}, "short"); !errors.Is(err, service.ErrShortPassword) {
+		t.Fatal("a short password makes no admin:", err)
+	}
+	if needed, _ := k.NeedsSetup(k.ctx); !needed {
+		t.Fatal("a refused setup leaves nothing behind")
+	}
+	root, err := k.Setup(k.ctx, domain.NewUser{Username: "root", DisplayName: "Root", Locale: "en"}, "password-root")
+	if err != nil || !root.Admin {
+		t.Fatal(root, err)
+	}
+	if u, err := k.Authenticate(k.ctx, "root", "password-root"); err != nil || !u.Admin {
+		t.Fatal("the admin signs in like anyone:", u, err)
+	}
+	if needed, _ := k.NeedsSetup(k.ctx); needed {
+		t.Fatal("setup is done")
+	}
+	if _, err := k.Setup(k.ctx, domain.NewUser{Username: "eve", DisplayName: "Eve", Locale: "en"}, "password-eve"); !errors.Is(err, service.ErrSetupDone) {
+		t.Fatal("a second setup is refused:", err)
+	}
+	if u := k.user("bob", "Bob"); u.Admin {
+		t.Fatal("members are no admins")
+	}
+}
+
 func TestPasswordsAuthenticateAndProfilesUpdate(t *testing.T) {
 	k := newAccounts(t)
 	ana := k.user("ana", "Ana")
@@ -179,21 +209,14 @@ func TestPronounsAreAFixedChoiceAndCanBeCleared(t *testing.T) {
 
 func TestSessionsStartResolveAndEnd(t *testing.T) {
 	k := newAccounts(t)
-	admin, _ := k.StartSession(k.ctx, domain.Subject{Admin: true}, 1)
-	if s, err := k.Session(k.ctx, admin); err != nil || !s.Admin {
-		t.Fatal(s, err)
-	}
 	ana := k.user("ana", "Ana")
-	token, _ := k.StartSession(k.ctx, domain.Subject{UserID: ana.ID}, 1)
+	token, _ := k.StartSession(k.ctx, ana.ID, 1)
 	if u, err := k.SessionUser(k.ctx, token); err != nil || u.ID != ana.ID {
 		t.Fatal(u, err)
 	}
-	if _, err := k.SessionUser(k.ctx, admin); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatal("the admin session is not a user session", err)
-	}
 	k.EndSession(k.ctx, token)
 	for _, gone := range []string{token, "unknown"} {
-		if _, err := k.Session(k.ctx, gone); !errors.Is(err, domain.ErrNotFound) {
+		if _, err := k.SessionUser(k.ctx, gone); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatal(gone, err)
 		}
 	}
@@ -201,7 +224,7 @@ func TestSessionsStartResolveAndEnd(t *testing.T) {
 
 func TestSessionTokensAreNotStoredInClear(t *testing.T) {
 	k := newAccounts(t)
-	token, _ := k.StartSession(k.ctx, domain.Subject{Admin: true}, 1)
+	token, _ := k.StartSession(k.ctx, k.user("ana", "Ana").ID, 1)
 	var stored string
 	k.db.QueryRow("SELECT token_hash FROM sessions").Scan(&stored)
 	if stored == token || stored != crypto.SHA256Hex(token) {
@@ -211,11 +234,12 @@ func TestSessionTokensAreNotStoredInClear(t *testing.T) {
 
 func TestExpiredSessionsAreRejectedAndRemoved(t *testing.T) {
 	k := newAccounts(t)
-	token, _ := k.StartSession(k.ctx, domain.Subject{Admin: true}, -1)
-	if _, err := k.Session(k.ctx, token); !errors.Is(err, domain.ErrNotFound) {
+	ana := k.user("ana", "Ana")
+	token, _ := k.StartSession(k.ctx, ana.ID, -1)
+	if _, err := k.SessionUser(k.ctx, token); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal(err)
 	}
-	k.StartSession(k.ctx, domain.Subject{Admin: true}, 1)
+	k.StartSession(k.ctx, ana.ID, 1)
 	var n int
 	k.db.QueryRow("SELECT count(*) FROM sessions").Scan(&n)
 	if n != 1 {
@@ -226,15 +250,15 @@ func TestExpiredSessionsAreRejectedAndRemoved(t *testing.T) {
 func TestPasswordChangeEndsTheOtherSessions(t *testing.T) {
 	k := newAccounts(t)
 	ana := k.user("ana", "Ana")
-	keep, _ := k.StartSession(k.ctx, domain.Subject{UserID: ana.ID}, 1)
-	other, _ := k.StartSession(k.ctx, domain.Subject{UserID: ana.ID}, 1)
+	keep, _ := k.StartSession(k.ctx, ana.ID, 1)
+	other, _ := k.StartSession(k.ctx, ana.ID, 1)
 	if err := k.ChangePassword(k.ctx, ana.ID, "new-password", keep); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Session(k.ctx, keep); err != nil {
+	if _, err := k.SessionUser(k.ctx, keep); err != nil {
 		t.Fatal("the current session stays", err)
 	}
-	if _, err := k.Session(k.ctx, other); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := k.SessionUser(k.ctx, other); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal("other sessions end", err)
 	}
 }
@@ -439,7 +463,7 @@ func TestDeletingAUserRemovesTheirContactsSharesSessionsAndPrivateMemory(t *test
 	k.setPhone(ana.ID, "5511987654321")
 	k.ShareChat(k.ctx, domain.Telegram, "5511987654321", "777001")
 	k.LinkedChat(k.ctx, ana.ID, domain.Telegram)
-	k.StartSession(k.ctx, domain.Subject{UserID: ana.ID}, 1)
+	k.StartSession(k.ctx, ana.ID, 1)
 	mem := service.NewMemory(repository.NewMemory(k.db))
 	private, group := service.UserScope(ana.ID), service.GroupScope("group-1")
 	for _, chat := range []string{"777001", "group-1"} { // her private chat is her account

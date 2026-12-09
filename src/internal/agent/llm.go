@@ -41,8 +41,8 @@ type Function struct {
 	Parameters  *jsonschema.Schema `json:"parameters"`
 }
 
-// LLM is a minimal Ollama /api/chat client (local Ollama or Ollama Cloud).
-type LLM struct {
+// Ollama is a minimal /api/chat client (local Ollama or Ollama Cloud).
+type Ollama struct {
 	BaseURL string
 	APIKey  string
 	Model   string
@@ -57,7 +57,9 @@ type chatRequest struct {
 }
 
 // Chat runs one non-streaming round. No tools means a plain text answer is expected.
-func (l LLM) Chat(ctx context.Context, messages []Message, tools []Tool) (Message, error) {
+func (l Ollama) Name() string { return l.Model }
+
+func (l Ollama) Chat(ctx context.Context, messages []Message, tools []Tool) (Message, error) {
 	body, err := json.Marshal(chatRequest{Model: l.Model, Messages: messages, Tools: tools})
 	if err != nil {
 		return Message{}, err

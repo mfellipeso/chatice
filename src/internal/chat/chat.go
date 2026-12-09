@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 
 	"chatice/src/internal/agent"
 	"chatice/src/internal/domain"
@@ -56,7 +57,9 @@ type Service struct {
 	handler  Handler
 	accounts *service.Accounts
 	allowed  []string
-	senders  map[string]Sender
+	// senders change at runtime, when the admin sets a channel's token.
+	mu      sync.RWMutex
+	senders map[string]Sender
 }
 
 // New is the chat API; allowed are the group chats it answers in (private chats always are).
@@ -64,11 +67,27 @@ func New(h Handler, accounts *service.Accounts, allowed []string) *Service {
 	return &Service{handler: h, accounts: accounts, allowed: allowed, senders: map[string]Sender{}}
 }
 
-// Register makes a running channel able to send confirmation codes.
-func (s *Service) Register(channel string, sender Sender) { s.senders[channel] = sender }
+// Register makes a running channel able to send confirmation codes; nil turns it off.
+func (s *Service) Register(channel string, sender Sender) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sender == nil {
+		delete(s.senders, channel)
+
+		return
+	}
+	s.senders[channel] = sender
+}
+
+func (s *Service) sender(channel string) Sender {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.senders[channel]
+}
 
 // On reports whether the channel is running.
-func (s *Service) On(channel string) bool { return s.senders[channel] != nil }
+func (s *Service) On(channel string) bool { return s.sender(channel) != nil }
 
 // Respond decides what to answer m from channel; false when nothing should be sent.
 func (s *Service) Respond(ctx context.Context, channel string, m Message) (Reply, bool) {
@@ -94,6 +113,9 @@ func (s *Service) Respond(ctx context.Context, channel string, m Message) (Reply
 		return Reply{}, false
 	}
 	turn, err := s.handler.Handle(ctx, agent.Request{Chat: m.Chat, Group: m.Group, Sender: user, Text: text, Image: m.Image})
+	if errors.Is(err, agent.ErrNoModel) {
+		return Reply{Text: i18n.T(user.Locale, "chat.no_ai")}, true
+	}
 	if err != nil {
 		return Reply{}, false // the agent logged it
 	}
@@ -105,7 +127,7 @@ func (s *Service) Respond(ctx context.Context, channel string, m Message) (Reply
 // account that shared that phone with the bot. domain.ErrNotFound until the phone was shared;
 // service.ErrCodeNotIssued when confirmed already or a code went out under a minute ago.
 func (s *Service) SendCode(ctx context.Context, u domain.User, channel string) error {
-	sender := s.senders[channel]
+	sender := s.sender(channel)
 	if sender == nil {
 		return ErrChannelOff
 	}

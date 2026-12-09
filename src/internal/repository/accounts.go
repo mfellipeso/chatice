@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -18,11 +19,11 @@ type Accounts struct {
 
 func NewAccounts(db *sql.DB) *Accounts { return &Accounts{db: db} }
 
-const userColumns = "users.id, users.username, users.display_name, users.locale, users.pronouns"
+const userColumns = "users.id, users.username, users.display_name, users.locale, users.pronouns, users.admin"
 
 func scanUser(row interface{ Scan(...any) error }, extra ...any) (domain.User, error) {
 	var u domain.User
-	err := row.Scan(append([]any{&u.ID, &u.Username, &u.DisplayName, &u.Locale, &u.Pronouns}, extra...)...)
+	err := row.Scan(append([]any{&u.ID, &u.Username, &u.DisplayName, &u.Locale, &u.Pronouns, &u.Admin}, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = domain.ErrNotFound
 	}
@@ -31,7 +32,7 @@ func scanUser(row interface{ Scan(...any) error }, extra ...any) (domain.User, e
 }
 
 func (a *Accounts) CreateUser(ctx context.Context, u domain.NewUser) (domain.User, error) {
-	result, err := a.db.ExecContext(ctx, "INSERT INTO users (username, display_name, locale) VALUES (?, ?, ?)", u.Username, u.DisplayName, u.Locale)
+	result, err := a.db.ExecContext(ctx, "INSERT INTO users (username, display_name, locale, pronouns) VALUES (?, ?, ?, NULLIF(?, ''))", u.Username, u.DisplayName, u.Locale, u.Pronouns)
 	if errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) {
 		return domain.User{}, domain.ErrTaken
 	}
@@ -44,6 +45,36 @@ func (a *Accounts) CreateUser(ctx context.Context, u domain.NewUser) (domain.Use
 	}
 
 	return a.User(ctx, id)
+}
+
+// CreateFirstAdmin makes u the admin, with its password hash, unless an admin exists already
+// (then ErrNotFound): one statement, so two racing setups cannot both win.
+func (a *Accounts) CreateFirstAdmin(ctx context.Context, u domain.NewUser, hash string) (domain.User, error) {
+	result, err := a.db.ExecContext(ctx, `INSERT INTO users (username, display_name, locale, pronouns, password_hash, admin)
+		SELECT ?, ?, ?, NULLIF(?, ''), ?, 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE admin)`, u.Username, u.DisplayName, u.Locale, u.Pronouns, hash)
+	if errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) {
+		return domain.User{}, domain.ErrTaken
+	}
+	if err != nil {
+		return domain.User{}, err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return domain.User{}, cmp.Or(err, domain.ErrNotFound)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return domain.User{}, err
+	}
+
+	return a.User(ctx, id)
+}
+
+// HasAdmin reports whether some user is an admin.
+func (a *Accounts) HasAdmin(ctx context.Context) (bool, error) {
+	var ok bool
+	err := a.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE admin)").Scan(&ok)
+
+	return ok, err
 }
 
 func (a *Accounts) User(ctx context.Context, id int64) (domain.User, error) {
@@ -140,28 +171,14 @@ func (a *Accounts) DeleteUser(ctx context.Context, id int64, scopeKey string) er
 // Sessions: only the token's hash is stored, so a leaked database leaks no live session.
 
 // CreateSession stores a session for hours and purges the expired ones.
-func (a *Accounts) CreateSession(ctx context.Context, tokenHash string, s domain.Subject, hours int) error {
-	var user *int64
-	if !s.Admin {
-		user = &s.UserID
-	}
+func (a *Accounts) CreateSession(ctx context.Context, tokenHash string, userID int64, hours int) error {
 	if _, err := a.db.ExecContext(ctx, "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now', ?))",
-		tokenHash, user, fmt.Sprintf("%+d hours", hours)); err != nil {
+		tokenHash, userID, fmt.Sprintf("%+d hours", hours)); err != nil {
 		return err
 	}
 	_, err := a.db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= datetime('now')")
 
 	return err
-}
-
-func (a *Accounts) Session(ctx context.Context, tokenHash string) (domain.Subject, error) {
-	var user sql.NullInt64
-	err := a.db.QueryRowContext(ctx, "SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > datetime('now')", tokenHash).Scan(&user)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Subject{}, domain.ErrNotFound
-	}
-
-	return domain.Subject{Admin: !user.Valid, UserID: user.Int64}, err
 }
 
 func (a *Accounts) SessionUser(ctx context.Context, tokenHash string) (domain.User, error) {

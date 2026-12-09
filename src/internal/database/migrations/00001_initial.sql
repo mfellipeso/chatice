@@ -9,13 +9,15 @@ CREATE TABLE users (
     locale TEXT NOT NULL,
     pronouns TEXT CHECK (pronouns IN ('he', 'she', 'they', 'any')),
     password_hash TEXT,
+    -- Admins manage users and settings; the first one is made at setup.
+    admin INTEGER NOT NULL DEFAULT 0 CHECK (admin IN (0, 1)),
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
--- Browser sessions (BFF cookie); user_id NULL is the admin.
+-- Browser sessions (BFF cookie).
 CREATE TABLE sessions (
     token_hash TEXT PRIMARY KEY,
-    user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     expires_at TEXT NOT NULL
 );
 
@@ -48,6 +50,14 @@ CREATE TABLE chat_shares (
     chat TEXT NOT NULL,
     PRIMARY KEY (channel, phone_key),
     UNIQUE (channel, chat_key)
+);
+
+-- Settings -------------------------------------------------------------------------------------
+
+-- What the admin configures in the app (the AI, the bot token); values are sealed.
+CREATE TABLE settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 
 -- Agent ----------------------------------------------------------------------------------------
@@ -223,6 +233,7 @@ DROP TABLE notes;
 DROP TABLE memories;
 DROP TABLE conversation_summary;
 DROP TABLE conversation;
+DROP TABLE settings;
 DROP TABLE chat_shares;
 DROP TABLE contacts;
 DROP TABLE sessions;

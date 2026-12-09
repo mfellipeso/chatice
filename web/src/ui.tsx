@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react'
 import { act, glide, patchRows, write, type Row } from './api'
 import { kindOf, parseField } from './fields'
 import { useTr } from './i18n'
@@ -241,8 +241,10 @@ export type Filters = { month?: string; q?: string; status?: string }
 const text = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : String(v))
 export const filters = (s: Record<string, unknown>): Filters => ({ month: text(s.month), q: text(s.q), status: text(s.status) })
 
+/** The filters the page's data follows. Deferred: a filter change keeps the current rows on screen
+ * while the new query suspends, instead of blanking the page until it loads. */
 export function useFilters(): Filters {
-  return useSearch({ strict: false }) as Filters
+  return useDeferredValue(useSearch({ strict: false }) as Filters)
 }
 
 export function useSetFilters() {
@@ -257,7 +259,7 @@ export type Chip = { value?: string; label: string }
 export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[]; onNew?: () => void; newButton?: ReactNode }) {
   const tr = useTr()
   const { t } = tr
-  const f = useFilters()
+  const f = useSearch({ strict: false }) as Filters // not deferred: the controls answer at once
   const set = useSetFilters()
   const [searching, setSearching] = useState(!!f.q)
   const [filtering, setFiltering] = useState(!!f.status)
@@ -271,7 +273,7 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
             </span>
             <input
               type="month"
-              value={props.month}
+              value={f.month ?? props.month}
               aria-label={t('ui.month')}
               onChange={(e) => set({ month: e.currentTarget.value })}
               onClick={(e) => {

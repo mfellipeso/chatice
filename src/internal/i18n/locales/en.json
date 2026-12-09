@@ -4,5 +4,6 @@
   "telegram.shared": "Got your number. Now press Verify next to Telegram on your profile to get the code.",
   "telegram.linked": "Done, {name}! Your Telegram is linked. You can talk to me now.",
   "telegram.unregistered_group": "I do not know you yet. Send me a private message to link your account.",
-  "code.message": "chatice code for @{user}: {code}. Type it on that profile to confirm this number. Not you? Ignore this message."
+  "code.message": "chatice code for @{user}: {code}. Type it on that profile to confirm this number. Not you? Ignore this message.",
+  "chat.no_ai": "I am not set up yet: an admin needs to choose the AI in the admin panel."
 }

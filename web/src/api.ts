@@ -40,7 +40,7 @@ function signIn(error: Error) {
   if (!(error instanceof ApiError)) return
   const here = location.pathname + location.search
   if (error.status === 401 && !here.startsWith('/login')) location.assign('/login' + qs({ next: here }))
-  if (error.status === 403 && here.startsWith('/admin')) location.assign('/admin/login')
+  if (error.status === 403 && here.startsWith('/admin')) location.assign('/')
 }
 
 export const queryClient = new QueryClient({
@@ -56,8 +56,15 @@ export const list = (resource: string, params: Record<string, unknown> = {}) =>
 export const view = <T = any,>(name: string, month?: string) =>
   queryOptions({ queryKey: [name, month], queryFn: () => api<T>('/' + name + qs({ month })) })
 
-export type User = { id: number; username: string; display_name: string; locale: string; pronouns: string | null }
-export type Session = { user?: User; admin?: boolean } | null
+export type User = { id: number; username: string; display_name: string; locale: string; pronouns: string | null; admin: boolean }
+export type Session = { user: User } | null
+
+/** A fresh app has no admin yet: the first visit makes one. */
+export const setupQuery = queryOptions({
+  queryKey: ['setup'],
+  queryFn: () => api<{ needed: boolean }>('/setup'),
+  staleTime: Infinity,
+})
 
 export const sessionQuery = queryOptions({
   queryKey: ['session'],

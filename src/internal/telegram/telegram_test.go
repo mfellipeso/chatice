@@ -184,6 +184,10 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			result = `"bad offset"`
 		}
 		io.WriteString(w, `{"ok": true, "result": `+result+`}`)
+	case "/botTOKEN/getMe":
+		io.WriteString(w, `{"ok": true, "result": {"id": 1, "is_bot": true, "username": "chatice_bot"}}`)
+	case "/botBAD/getMe":
+		io.WriteString(w, `{"ok": false, "description": "Unauthorized"}`)
 	case "/botTOKEN/getFile":
 		io.WriteString(w, `{"ok": true, "result": {"file_path": "photos/f1.jpg"}}`)
 	case "/file/botTOKEN/photos/f1.jpg":
@@ -239,5 +243,39 @@ func TestSendGoesToTheAccountAndErrorsHideTheToken(t *testing.T) {
 	srv.Close()
 	if err := b.Send(ctx, "7", "x"); err == nil || strings.Contains(err.Error(), "TOKEN") {
 		t.Fatal(err)
+	}
+}
+
+func TestTheChannelChecksATokenAndSwapsTheBot(t *testing.T) {
+	_, accounts, _ := household(t)
+	c := chat.New(&agentStub{}, accounts, nil)
+	fake := &api{}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	ch := NewChannel(run, c, accounts, "en")
+	ch.api = srv.URL
+	if _, err := ch.Use(ctx, "BAD"); err == nil || c.On(domain.Telegram) {
+		t.Fatal("a refused token runs no bot:", err)
+	}
+	if name, err := ch.Use(ctx, "TOKEN"); err != nil || name != "chatice_bot" || !c.On(domain.Telegram) {
+		t.Fatal(name, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		fake.mu.Lock()
+		polls := fake.polls
+		fake.mu.Unlock()
+		if polls > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the bot is not polling")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := ch.Use(ctx, ""); err != nil || c.On(domain.Telegram) {
+		t.Fatal("a blank token stops the bot:", err)
 	}
 }
