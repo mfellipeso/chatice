@@ -145,12 +145,12 @@ function ThemeToggle() {
     }
   }
   return (
-    <Button type="button" variant="outline" size="icon" className="theme-toggle" onClick={flip}>
-      <span className="when-light">
+    <Button type="button" variant="outline" size="icon" onClick={flip}>
+      <span className="dark:hidden">
         <Moon />
         <span className="sr-only">{t('theme.to_dark')}</span>
       </span>
-      <span className="when-dark">
+      <span className="hidden dark:inline">
         <Sun />
         <span className="sr-only">{t('theme.to_light')}</span>
       </span>

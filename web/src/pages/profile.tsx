@@ -2,14 +2,14 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { REGEXP_ONLY_DIGITS } from 'input-otp'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { api, ApiError, write, type User } from '../api'
+import { api, showError, write, type User } from '../api'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '../components/ui/input-otp'
 import { Label } from '../components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 import { LOCALES, setLocale, useTr, type Locale } from '../i18n'
-import { Crumbs, useTitle } from '../ui'
+import { Crumbs, EMPTY, useTitle } from '../ui'
 
 type Contact = { channel: string; phone: string; verified: boolean; pending: boolean }
 type Profile = { user: User; contacts: Contact[]; channels: { name: string; on: boolean }[] }
@@ -37,12 +37,9 @@ export function LocaleSelect({ label, value }: { label: string; value: string })
   )
 }
 
-// "No pronouns" is sent blank, but a select item needs a value.
-const NONE = '*'
-
 export function PronounSelect({ value }: { value: string }) {
   const { t } = useTr()
-  const [picked, setPicked] = useState(value || NONE)
+  const [picked, setPicked] = useState(value || EMPTY)
   return (
     <>
       <Label htmlFor="pronouns">{t('ui.pronouns')}</Label>
@@ -51,7 +48,7 @@ export function PronounSelect({ value }: { value: string }) {
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NONE}>{t('pronouns.none')}</SelectItem>
+          <SelectItem value={EMPTY}>{t('pronouns.none')}</SelectItem>
           {PRONOUNS.map((p) => (
             <SelectItem key={p} value={p}>
               {t('pronouns.' + p)}
@@ -59,7 +56,7 @@ export function PronounSelect({ value }: { value: string }) {
           ))}
         </SelectContent>
       </Select>
-      <input type="hidden" name="pronouns" value={picked === NONE ? '' : picked} />
+      <input type="hidden" name="pronouns" value={picked === EMPTY ? '' : picked} />
     </>
   )
 }
@@ -91,7 +88,6 @@ export function Profile() {
   useTitle(t('profile.title'))
   const p = useSuspenseQuery({ queryKey: ['profile'], queryFn: () => api<Profile>('/profile') }).data
   const contact = (channel: string) => p.contacts.find((c) => c.channel === channel)
-  const fail = (e: unknown) => toast.error((e as Error).message)
 
   const save = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -105,7 +101,7 @@ export function Profile() {
       setLocale(f.get('locale') as Locale)
       toast.success(t('profile.saved'))
     } catch (err) {
-      fail(err)
+      showError(err)
     }
   }
 
@@ -116,9 +112,9 @@ export function Profile() {
       const { status } = await write<{ status: string }>('POST', '/profile/phones/' + channel + '/code')
       const key = CODE_STATUS[status]?.(channel) ?? status
       if (status === 'code_sent') toast.success(t(key))
-      else toast.error(t(key))
+      else showError(t(key))
     } catch (err) {
-      fail(err)
+      showError(err)
     }
   }
 
@@ -128,7 +124,7 @@ export function Profile() {
       await write('POST', '/profile/phones/' + channel + '/confirm', { code: new FormData(e.currentTarget).get('code') })
       toast.success(t('profile.confirmed'))
     } catch (err) {
-      toast.error(err instanceof ApiError && err.status === 422 ? t('profile.bad_code') : (err as Error).message)
+      showError(err, { 422: t('profile.bad_code') })
     }
   }
 
@@ -136,14 +132,13 @@ export function Profile() {
     e.preventDefault()
     const form = e.currentTarget
     const f = new FormData(form)
-    if (f.get('new') !== f.get('confirm')) return toast.error(t('profile.password_mismatch'))
+    if (f.get('new') !== f.get('confirm')) return showError(t('profile.password_mismatch'))
     try {
       await api('/profile/password', { method: 'PUT', body: { current: f.get('current'), new: f.get('new') } })
       form.reset()
       toast.success(t('profile.password_saved'))
     } catch (err) {
-      const status = err instanceof ApiError ? err.status : 0
-      toast.error(status === 403 ? t('profile.password_wrong') : status === 422 ? t('profile.password_short') : (err as Error).message)
+      showError(err, { 403: t('profile.password_wrong'), 422: t('profile.password_short') })
     }
   }
 

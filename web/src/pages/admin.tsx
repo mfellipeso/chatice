@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Eye, EyeOff, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { act, api, ApiError, queryClient, sessionQuery, setupQuery, write, type User } from '../api'
+import { act, api, queryClient, sessionQuery, setupQuery, showError, write, type User } from '../api'
 import { Button } from '../components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog'
 import { Input } from '../components/ui/input'
@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Switch } from '../components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 import { useTr } from '../i18n'
-import { Check, Delete, Toolbar, useTitle } from '../ui'
+import { Check, Delete, RowHead, Toolbar, useTitle } from '../ui'
 import { LocaleSelect, NewPassword, PronounSelect } from './profile'
 
 type Member = User & { contacts: { channel: string; phone: string; verified: boolean }[] }
@@ -33,14 +33,14 @@ export function Setup() {
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = Object.fromEntries(new FormData(e.currentTarget))
-    if (f.password !== f.confirm) return toast.error(t('admin.password_mismatch'))
+    if (f.password !== f.confirm) return showError(t('admin.password_mismatch'))
     try {
       const s = await api<{ user: User }>('/setup', { method: 'POST', body: f })
       queryClient.setQueryData(setupQuery.queryKey, { needed: false })
       queryClient.setQueryData(sessionQuery.queryKey, s)
       await navigate({ to: '/admin' })
     } catch (err) {
-      toast.error(err instanceof ApiError && err.status === 409 ? t('setup.done') : (err as Error).message)
+      showError(err, { 409: t('setup.done') })
     }
   }
   return (
@@ -106,12 +106,12 @@ export function Admin() {
                   const k = u.contacts.find((c) => c.channel === 'telegram')
                   return (
                     <TableRow key={u.id}>
-                      <TableHead scope="row">
+                      <RowHead>
                         <span className="dot ok" aria-hidden="true">
                           ●
                         </span>{' '}
                         {u.username} {u.admin && <span className="dim">· {t('admin.is_admin')}</span>}
-                      </TableHead>
+                      </RowHead>
                       <TableCell>{u.display_name}</TableCell>
                       <TableCell>
                         {k ? (
@@ -168,14 +168,14 @@ function UserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open
   const create = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = Object.fromEntries(new FormData(e.currentTarget))
-    if (f.password !== f.confirm) return toast.error(t('admin.password_mismatch'))
+    if (f.password !== f.confirm) return showError(t('admin.password_mismatch'))
     setBusy(true)
     try {
       await write('POST', '/admin/users', f)
       toast.success(t('admin.user_created'))
       onOpenChange(false)
     } catch (err) {
-      toast.error(err instanceof ApiError && err.status === 409 ? t('admin.username_taken') : (err as Error).message)
+      showError(err, { 409: t('admin.username_taken') })
     } finally {
       setBusy(false)
     }
@@ -225,7 +225,7 @@ function AIPane() {
     try {
       queryClient.setQueryData(settingsQuery.queryKey, await api<Settings>(path, { method, body }))
     } catch (err) {
-      toast.error(err instanceof ApiError && err.status === 422 ? t('ai.check_failed') + ' (' + err.message + ')' : (err as Error).message)
+      showError(err, { 422: t('ai.check_failed') + ' (' + (err as Error).message + ')' })
     }
   }
   const name = (id: string) => s.providers.find((p) => p.id === id)?.name ?? id
@@ -262,12 +262,12 @@ function AIPane() {
                     onToggle={() => (a.active ? Promise.resolve() : change('PUT', '/admin/ais/active', { id: a.id }))}
                   />
                 </TableCell>
-                <TableHead scope="row">
+                <RowHead>
                   <span className="provider-name">
                     <img className="provider-icon" src={icon(a.provider)} width="20" height="20" alt="" />
                     {name(a.provider)}
                   </span>
-                </TableHead>
+                </RowHead>
                 <TableCell>
                   <code>{a.model}</code>
                 </TableCell>
@@ -297,7 +297,7 @@ function AIDialog({ settings, open, onOpenChange }: { settings: Settings; open: 
       toast.success(t('ai.added'))
       onOpenChange(false)
     } catch (err) {
-      toast.error(err instanceof ApiError && err.status === 422 ? t('ai.check_failed') + ' (' + err.message + ')' : (err as Error).message)
+      showError(err, { 422: t('ai.check_failed') + ' (' + (err as Error).message + ')' })
     } finally {
       setBusy(false)
     }
@@ -377,7 +377,7 @@ function TelegramPane() {
         toast.success(t('bot.token_saved'))
       }
     } catch (err) {
-      toast.error(err instanceof ApiError && err.status === 422 ? t('bot.refused') + ' (' + err.message + ')' : (err as Error).message)
+      showError(err, { 422: t('bot.refused') + ' (' + (err as Error).message + ')' })
     } finally {
       setBusy(false)
     }

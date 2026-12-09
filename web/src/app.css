@@ -98,7 +98,7 @@ body {
 
 main { flex: 1; }
 /* Tailwind's preflight zeroes it; the pages were laid out with the browser's */
-p { margin-block: 1em; }
+p:not([data-slot]) { margin-block: 1em; }
 
 a { color: var(--brand); text-underline-offset: 3px; }
 a[data-slot] { color: inherit; text-decoration: none; }
@@ -169,7 +169,6 @@ a[data-slot] { color: inherit; text-decoration: none; }
 .lang a:hover { color: var(--ink); }
 .field-row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .field-row [data-slot="input"] { flex: 1; }
-.default-submit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); border: 0; padding: 0; }
 .bot-photos { display: flex; flex-wrap: wrap; gap: 1rem; }
 .bot-photos a { display: grid; justify-items: center; gap: .4rem; color: var(--ink); text-decoration: none; }
 .bot-photos img { border-radius: 50%; outline: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); }
@@ -177,15 +176,6 @@ a[data-slot] { color: inherit; text-decoration: none; }
 
 
 /* Show the action for the scheme being rendered: moon on light, sun on dark. */
-.theme-toggle .when-dark { display: none; }
-@media (prefers-color-scheme: dark) {
-  .theme-toggle .when-dark { display: inline-flex; }
-  .theme-toggle .when-light { display: none; }
-}
-:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-toggle .when-dark { display: inline-flex; }
-:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-toggle .when-light { display: none; }
-:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-toggle .when-dark { display: none; }
-:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-toggle .when-light { display: inline-flex; }
 
 /* ---------- hero ---------- */
 
@@ -211,12 +201,6 @@ a[data-slot] { color: inherit; text-decoration: none; }
   text-transform: uppercase;
 }
 .eyebrow::before { content: ""; width: 2.75rem; border-top: 1px solid currentColor; }
-.crumbs { gap: 0.6rem; }
-.crumbs::before { margin-right: 0.4rem; }
-.crumbs > * { white-space: nowrap; }
-.crumbs > * + *::before { content: "/"; margin-right: 0.6rem; color: var(--dim); }
-.crumbs a { text-decoration: none; }
-.crumbs a:hover { text-decoration: underline; }
 
 .display {
   margin: 0;
@@ -360,7 +344,6 @@ form:has(> .check:focus-visible) { outline: 2px solid var(--brand); outline-offs
 }
 .rows tr.skipped { opacity: 0.55; }
 /* one rhythm for every row: the box and the text share the cell's middle line */
-.rows td, .rows th { vertical-align: middle; }
 .check-cell form { margin: 0; position: relative; z-index: 1; }
 /* fixed slots so editar / ignorar / excluir line up as columns on every row */
 .row-actions { width: 1%; white-space: nowrap; text-align: right; padding-block: 0.25rem; }
@@ -373,9 +356,9 @@ form:has(> .check:focus-visible) { outline: 2px solid var(--brand); outline-offs
 .small-link:hover { color: var(--brand); }
 /* inline-editable cells */
 .cell { position: relative; display: inline-block; min-width: 3ch; min-height: 1.4em; padding: 0.1rem 0.3rem; margin: -0.1rem -0.3rem; border-radius: 3px; cursor: text; outline: 0; }
-.cell:hover, :is(td, th):hover > .cell:not(:has(textarea)) { background: var(--hover); }
+.cell:hover, :is(td, th):hover > .cell:not(:has(textarea)), :is(td, th):hover > .date-cell > .cell:not(:has(textarea)) { background: var(--hover); }
 /* the whole table cell edits its value (ui.tsx editCell) */
-:is(td, th):has(> .cell) { cursor: text; }
+:is(td, th):has(> .cell, > .date-cell > .cell) { cursor: text; }
 .cell:focus-visible { box-shadow: 0 0 0 1px var(--brand); }
 .cell:empty::before { content: attr(data-placeholder); color: var(--dim); opacity: 0.6; }
 /* Editing: the text stays (hidden, following what is typed) and the field lies exactly over it,
@@ -394,13 +377,12 @@ td:has(> .cell[data-field="item"]) { width: 45%; }
 svg.lucide { width: 1rem; height: 1rem; flex: none; stroke-width: 1.8; }
 .pane-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 0.25rem; height: 2rem; margin: -0.25rem 0 0.75rem; }
 .pane-toolbar form { margin: 0; display: flex; align-items: center; }
-.toolbar-search input { font: inherit; color: inherit; outline: 0; width: 0; padding: 0; border: 0; opacity: 0; height: 2rem; background: none; box-shadow: none; transition: width 160ms ease, opacity 160ms ease; }
+.toolbar-search input { outline: 0; width: 0; padding: 0; border: 0; opacity: 0; height: 2rem; background: none; box-shadow: none; transition: width 160ms ease, opacity 160ms ease; }
 .toolbar-search.open { flex: 0 1 13rem; min-width: 0; }
 .toolbar-search.open input { width: 100%; min-width: 0; padding: 0 0.4rem; opacity: 1; border-bottom: 1px solid var(--line-strong); }
 .toolbar-search input:focus-visible { box-shadow: none; }
 .filter-row { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.75rem; }
 .filter-row[hidden] { display: none; }
-.form-errors { flex-basis: 100%; margin: 0.4rem 0 0; font-size: 12px; }
 .display.struck { text-decoration: line-through; text-decoration-color: var(--line-strong); text-decoration-thickness: 2px; }
 /* top-right side of a split hero: totals and filters, right-aligned */
 .hero-side { display: grid; gap: 1.5rem; justify-items: end; align-self: end; }
@@ -418,9 +400,6 @@ svg.lucide { width: 1rem; height: 1rem; flex: none; stroke-width: 1.8; }
 
 /* ---------- misc ---------- */
 
-.qr { width: fit-content; padding: 1rem; background: #fff; }
-.qr svg { display: block; }
-.code { margin: 0; font: 600 2.25rem/1 var(--mono); letter-spacing: 0.25em; }
 
 .foot {
   display: flex;
@@ -480,11 +459,6 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .figures dt { color: var(--dim); font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; }
 .figures dd { margin: 0.3rem 0 0; font: 500 1.6rem/1 var(--sans); font-variant-numeric: tabular-nums; }
 
-.flow-legend .cards { background: var(--c-cards); }
-.flow-legend .bills { background: var(--c-bills); }
-.flow-legend .fixed-bills { background: var(--c-fixed); }
-.flow-legend .spend { background: var(--c-spend); }
-.flow-legend .spare { background: var(--line-strong); }
 .flow-legend { list-style: none; margin: 1.1rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 1rem; }
 .flow-legend li { display: flex; flex-direction: column; gap: 0.35rem; }
 .flow-legend .key { display: flex; align-items: center; gap: 0.5rem; color: var(--dim); font-size: 12px; }
@@ -504,7 +478,6 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .strip .dot.paid, .strip .dot.received { border-color: var(--brand); background: var(--brand); }
 .strip .dot.late { border-color: var(--bad); background: var(--bad); }
 .agenda tr { border-top: 1px solid var(--line); }
-.agenda td, .agenda th { padding: 0.55rem 0.4rem; font-weight: 400; text-align: left; }
 .agenda .day { width: 2.5rem; color: var(--dim); font-variant-numeric: tabular-nums; }
 .agenda th { width: 100%; white-space: normal; overflow-wrap: break-word; }
 .move-date { display: none; }
@@ -532,7 +505,6 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
   .figures { text-align: left; }
 }
 
-.flow-legend .savings { background: var(--c-save); }
 .meters .head strong { display: inline-flex; align-items: center; gap: 0.4rem; }
 
 /* ---------- ledger & piggy bank ---------- */
@@ -551,7 +523,7 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .pane-title a:hover { color: var(--brand); }
 .more-btn svg { width: 0.8rem; height: 0.8rem; }
 
-/* checked rows glide to their new place: app.js syncRows animates them (FLIP) */
+/* checked rows glide to their new place: glide() in api.ts runs them as a view transition */
 .rows tr .ink { transition: color 0.25s ease; }
 .check:active { transform: scale(0.88); }
 
@@ -562,4 +534,3 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 .provider-name { display: inline-flex; align-items: center; gap: 0.5rem; }
 
 .switch-row { display: flex; align-items: center; gap: 0.75rem; min-height: 44px; margin: 0 0 0.5rem; cursor: pointer; }
- with a show button inside it. */

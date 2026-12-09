@@ -1,19 +1,24 @@
-import { createRootRoute, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, type RouteComponent } from '@tanstack/react-router'
 import { queryClient, sessionQuery, setupQuery } from './api'
-import { Admin, Setup } from './pages/admin'
-import { Balance } from './pages/balance'
-import { Card, Cards } from './pages/cards'
-import { Consent } from './pages/consent'
-import { Fixed } from './pages/fixed'
-import { Home } from './pages/home'
-import { Login } from './pages/login'
-import { Pots } from './pages/pots'
-import { Profile } from './pages/profile'
-import { Shopping, ShoppingList } from './pages/shopping'
-import { Transactions } from './pages/transactions'
-import { Wishes } from './pages/wishes'
 import { Shell } from './shell'
 import { filters } from './ui'
+
+// Each page loads when first visited: sign-in does not wait for the charts or the calendar.
+const Admin = lazyRouteComponent(() => import('./pages/admin'), 'Admin')
+const Setup = lazyRouteComponent(() => import('./pages/admin'), 'Setup')
+const Balance = lazyRouteComponent(() => import('./pages/balance'), 'Balance')
+const Card = lazyRouteComponent(() => import('./pages/cards'), 'Card')
+const Cards = lazyRouteComponent(() => import('./pages/cards'), 'Cards')
+const Consent = lazyRouteComponent(() => import('./pages/consent'), 'Consent')
+const Fixed = lazyRouteComponent(() => import('./pages/fixed'), 'Fixed')
+const Home = lazyRouteComponent(() => import('./pages/home'), 'Home')
+const Login = lazyRouteComponent(() => import('./pages/login'), 'Login')
+const Pots = lazyRouteComponent(() => import('./pages/pots'), 'Pots')
+const Profile = lazyRouteComponent(() => import('./pages/profile'), 'Profile')
+const Shopping = lazyRouteComponent(() => import('./pages/shopping'), 'Shopping')
+const ShoppingList = lazyRouteComponent(() => import('./pages/shopping'), 'ShoppingList')
+const Transactions = lazyRouteComponent(() => import('./pages/transactions'), 'Transactions')
+const Wishes = lazyRouteComponent(() => import('./pages/wishes'), 'Wishes')
 
 const root = createRootRoute({
   // A fresh app goes straight to making its admin.
@@ -56,7 +61,7 @@ const admin = createRoute({
   component: Outlet,
 })
 
-const page = (path: string, component: () => React.ReactNode) =>
+const page = (path: string, component: RouteComponent) =>
   createRoute({ getParentRoute: () => user, path, component, validateSearch: filters })
 
 const routeTree = root.addChildren([

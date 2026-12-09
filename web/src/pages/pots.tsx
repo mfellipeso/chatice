@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { act, ApiError, list, showError, write } from '../api'
+import { act, list, showError, write } from '../api'
 import { amount } from '../fields'
 import { PiggyBank, Plus } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -7,7 +7,7 @@ import { Input } from '../components/ui/input'
 import { Progress } from '../components/ui/progress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 import { useTr } from '../i18n'
-import { Crumbs, Delete, Field, sum, Totals, useTitle } from '../ui'
+import { Crumbs, Delete, Field, RowHead, sum, Totals, useTitle } from '../ui'
 
 /** Piggy banks: balances, goals, money in and out, and the moves. */
 export function Pots() {
@@ -28,7 +28,7 @@ export function Pots() {
       await write('POST', '/pots/' + id + '/move', { amount: out ? -value : value })
       form.reset()
     } catch (err) {
-      showError(err instanceof ApiError && err.status === 409 ? t('pots.not_enough') : (err as Error).message)
+      showError(err, { 409: t('pots.not_enough') })
     }
   }
   const create = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -138,10 +138,10 @@ export function Pots() {
                 {moves.map((m) => (
                   <TableRow key={m.id}>
                     <TableCell className="day dim">{tr.date(m.date)}</TableCell>
-                    <TableHead scope="row" className="w-full">
+                    <RowHead className="w-full">
                       {m.pot}
                       <span className="move-date">{tr.date(m.date)}</span>
-                    </TableHead>
+                    </RowHead>
                     <TableCell className="num">{m.amount < 0 ? '− ' + money(-m.amount) : '+ ' + money(m.amount)}</TableCell>
                     <TableCell className="row-actions">
                       <Delete label={t('pots.undo_move') + ': ' + (m.pot ?? '') + ' ' + money(Math.abs(m.amount))} onDelete={() => act(write('DELETE', '/transactions/' + m.id))} />

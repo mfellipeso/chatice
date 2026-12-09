@@ -103,7 +103,7 @@ export function Transactions() {
             resource="transactions"
             rows={rows}
             cols={cols}
-            rowClass={(r) => cn(r.type === 'bill' && r.paid && 'done') || undefined}
+            rowClass={(r) => (r.type === 'bill' && r.paid ? 'done' : undefined)}
             del={(r) => ({ name: r.description })}
             drafts={drafts}
             create={{ keys: ['description'], defaults: { type: 'one_off' } }}

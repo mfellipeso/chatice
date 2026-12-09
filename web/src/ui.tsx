@@ -14,6 +14,9 @@ import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group'
 import { kindOf, localDate, parseField } from './fields'
 import { thisMonth, today, useTr } from './i18n'
 
+/** "None" or "all" in a Radix Select or ToggleGroup, whose items cannot have an empty value. */
+export const EMPTY = '*'
+
 /** The page title: "what · chatice". */
 export function useTitle(what?: string) {
   const { t } = useTr()
@@ -157,6 +160,9 @@ export function Field(props: {
   )
 }
 
+// The dropdown layout otherwise stops at the end of this year: bills and installments run later.
+const LAST_MONTH = new Date(new Date().getFullYear() + 10, 11)
+
 /** A calendar for a date cell: the day picked is saved (typing in the cell still works). */
 function DatePick({ value, label, onPick }: { value?: string; label: string; onPick: (day: string) => void }) {
   const tr = useTr()
@@ -174,9 +180,10 @@ function DatePick({ value, label, onPick }: { value?: string; label: string; onP
           mode="single"
           locale={tr.locale === 'pt-BR' ? ptBR : enUS}
           captionLayout="dropdown"
-          formatters={{ formatMonthDropdown: (d) => d.toLocaleString(tr.locale, { month: 'short' }) }}
+          formatters={{ formatMonthDropdown: (d) => tr.shortMonth(thisMonth(d)) }}
           selected={selected}
           defaultMonth={selected}
+          endMonth={LAST_MONTH}
           onSelect={(d) => {
             if (d) onPick(today(d))
             setOpen(false)
@@ -226,11 +233,10 @@ function MonthPicker({ value, optional, onChange }: { value?: string; optional: 
         </div>
         <div className="mt-2 grid grid-cols-3 gap-1">
           {Array.from({ length: 12 }, (_, i) => {
-            const mm = String(i + 1).padStart(2, '0')
-            const ym = year + '-' + mm
+            const ym = thisMonth(new Date(year, i, 1))
             return (
               <Button
-                key={mm}
+                key={ym}
                 type="button"
                 size="sm"
                 variant={ym === value ? 'default' : 'ghost'}
@@ -241,7 +247,7 @@ function MonthPicker({ value, optional, onChange }: { value?: string; optional: 
                   setOpen(false)
                 }}
               >
-                {t('month.' + mm).slice(0, 3)}
+                {tr.shortMonth(ym)}
               </Button>
             )
           })}
@@ -265,6 +271,11 @@ function MonthPicker({ value, optional, onChange }: { value?: string; optional: 
   )
 }
 
+/** A row's header cell: reads like the other cells (shadcn's header cell is bold and never wraps). */
+export function RowHead({ className, ...props }: React.ComponentProps<typeof TableHead>) {
+  return <TableHead scope="row" className={cn('font-normal whitespace-normal', className)} {...props} />
+}
+
 /** The ink checkbox; its row glides to where it now belongs. */
 export function Check({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => Promise<unknown> }) {
   return (
@@ -282,11 +293,9 @@ export function Delete({ label, onDelete }: { label: string; onDelete: () => voi
 }
 
 /** The "open" button of a name cell, shown on row hover. */
-export function OpenButton({ children }: { children: ReactNode }) {
+export function OpenButton(props: React.ComponentProps<typeof Button>) {
   return (
-    <Button asChild variant="outline" size="xs" className="open-btn">
-      {children}
-    </Button>
+    <Button asChild variant="outline" size="xs" className="open-btn" {...props} />
   )
 }
 export function Crumbs({ parent, current }: { parent?: ReactNode; current: string }) {
@@ -335,9 +344,6 @@ export function useSetFilters() {
 }
 
 export type Chip = { value?: string; label: string }
-
-// The chip without a value (all rows): a toggle item needs one.
-const ALL = '*'
 
 /** The pane toolbar: month picker, expanding search, filter chips, "New". */
 export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[]; onNew?: () => void; newButton?: ReactNode }) {
@@ -395,11 +401,11 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
             variant="outline"
             size="sm"
             aria-label={t('ui.filters')}
-            value={f.status ?? ALL}
-            onValueChange={(v) => set({ status: v && v !== ALL ? v : undefined })}
+            value={f.status ?? EMPTY}
+            onValueChange={(v) => set({ status: v && v !== EMPTY ? v : undefined })}
           >
             {props.chips.map((c) => (
-              <ToggleGroupItem key={c.label} value={c.value ?? ALL}>
+              <ToggleGroupItem key={c.label} value={c.value ?? EMPTY}>
                 {t(c.label)}
               </ToggleGroupItem>
             ))}
@@ -412,6 +418,8 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
 
 /** A click anywhere in a table cell edits its value, not only a click on the text. */
 function editCell(e: React.MouseEvent<HTMLElement>) {
+  // React bubbles clicks from portals (a cell's date picker) through the cell: those are not for it.
+  if (!e.currentTarget.contains(e.target as Node)) return
   if ((e.target as Element).closest('.cell, button, a, textarea, input, [role="combobox"]')) return
   e.currentTarget.querySelector<HTMLElement>('.cell')?.focus()
 }
@@ -486,9 +494,9 @@ export function Rows(props: {
     cols.map((c, i) => {
       const className = cn(c.num && 'num', typeof c.className === 'function' ? c.className(r) : c.className) || undefined
       return c.rowHeader ? (
-        <TableHead key={i} scope="row" className={className} onClick={editCell}>
+        <RowHead key={i} className={className} onClick={editCell}>
           {c.cell(r, ctx)}
-        </TableHead>
+        </RowHead>
       ) : (
         <TableCell key={i} className={className} onClick={editCell}>
           {c.cell(r, ctx)}
@@ -563,19 +571,16 @@ export function Rows(props: {
   )
 }
 
-// No one picked: a select item needs a value.
-const NOBODY = '*'
-
 /** A select of household members (display names); an old free-text name still shows. */
 export function PersonSelect({ value, people, onChange }: { value: string; people: string[]; onChange: (v: string | null) => void }) {
   const { t } = useTr()
   return (
-    <Select value={value || NOBODY} onValueChange={(v) => onChange(v === NOBODY ? null : v)}>
+    <Select value={value || EMPTY} onValueChange={(v) => onChange(v === EMPTY ? null : v)}>
       <SelectTrigger size="sm" aria-label={t('balance.person')}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={NOBODY}>—</SelectItem>
+        <SelectItem value={EMPTY}>—</SelectItem>
         {people.map((p) => (
           <SelectItem key={p} value={p}>
             {p}

@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import en from './locales/en.json'
 import ptBR from './locales/pt-BR.json'
 
@@ -59,18 +59,23 @@ export function makeTr(locale: Locale) {
       !iso ? '' : locale === 'pt-BR' && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('/') : iso,
     /** "2026-12" as "December 2026". */
     month: (ym: string) => (/^\d{4}-\d{2}/.test(ym) ? t('month.' + ym.slice(5, 7)) + ' ' + ym.slice(0, 4) : ym),
+    /** "2026-12" as "Dec". */
+    shortMonth: (ym: string) => t('month.' + ym.slice(5, 7)).slice(0, 3),
     percent: (v: number) => Math.round(v * 100) + '%',
   }
 }
 
 export type Tr = ReturnType<typeof makeTr>
 
+// One per locale, shared by every component.
+const made: Partial<Record<Locale, Tr>> = {}
+
 export function useTr(): Tr {
   const l = useSyncExternalStore(
     (f) => (listeners.add(f), () => listeners.delete(f)),
     () => current,
   )
-  return useMemo(() => makeTr(l), [l])
+  return (made[l] ??= makeTr(l))
 }
 
 /** This month, YYYY-MM, in local time. */

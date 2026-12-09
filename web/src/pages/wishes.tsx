@@ -1,6 +1,17 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { list } from '../api'
 import { ExternalLink } from 'lucide-react'
+import { useState } from 'react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../components/ui/alert-dialog'
 import { useTr } from '../i18n'
 import { Check, Crumbs, Field, OpenButton, Rows, sum, Toolbar, Totals, useDrafts, useTitle, type Col } from '../ui'
 
@@ -10,6 +21,8 @@ export function Wishes() {
   useTitle(t('wishes.title'))
   const wishes = useSuspenseQuery(list('wishes')).data.data
   const drafts = useDrafts()
+  // The link about to open, asked first: it leaves the app.
+  const [leaving, setLeaving] = useState<string>()
   const cols: Col[] = [
     {
       head: t('wishes.bought'),
@@ -25,11 +38,11 @@ export function Wishes() {
         <span className="name-cell">
           <Field row={w} field="link" ctx={ctx} label={t('wishes.link')} placeholder="https://…" className="link-cell" />
           {/^https?:\/\//.test(w.link ?? '') && (
-            <OpenButton>
-              <a href={w.link} target="_blank" rel="noopener noreferrer">
+            <OpenButton onClick={() => setLeaving(w.link)}>
+              <button type="button">
                 <ExternalLink />
                 {t('ui.open')}
-              </a>
+              </button>
             </OpenButton>
           )}
         </span>
@@ -64,6 +77,25 @@ export function Wishes() {
           />
         </section>
       </section>
+      <AlertDialog open={!!leaving} onOpenChange={(open) => !open && setLeaving(undefined)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('wishes.leave_title')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('wishes.leave_body')} <span className="break-all text-foreground">{leaving}</span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('ui.cancel')}</AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <a href={leaving} target="_blank" rel="noopener noreferrer">
+                <ExternalLink />
+                {t('ui.open')}
+              </a>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }

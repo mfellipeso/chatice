@@ -7,12 +7,12 @@ import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui/button'
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '../components/ui/chart'
 import { Progress } from '../components/ui/progress'
-import { Table, TableBody, TableCell, TableHead, TableRow } from '../components/ui/table'
+import { Table, TableBody, TableCell, TableRow } from '../components/ui/table'
 import { addMonths, thisMonth, useTr } from '../i18n'
-import { Check, useFilters, useTitle } from '../ui'
+import { Check, RowHead, useFilters, useTitle } from '../ui'
 import { ListsTable } from './shopping'
 
-const FLOW_COLORS: Record<string, string> = { cards: 'var(--c-cards)', bills: 'var(--c-bills)', 'fixed-bills': 'var(--c-fixed)', spend: 'var(--c-spend)', savings: 'var(--c-save)', spare: 'var(--line-strong)' }
+const FLOW_COLORS: Record<string, string> = { cards: 'var(--chart-1)', bills: 'var(--chart-2)', fixed: 'var(--chart-3)', spend: 'var(--chart-4)', savings: 'var(--chart-5)', spare: 'var(--line-strong)' }
 const CATEGORY = { total: { color: 'var(--c-spend)' } } satisfies ChartConfig
 
 type Due = { day: number; kind: string; name: string; amount: number; status: string; id: number }
@@ -66,7 +66,7 @@ export function Home() {
     [
       ['home.flow_cards', 'cards', ov.out.cards],
       ['home.flow_bills', 'bills', ov.out.bills],
-      ['home.flow_fixed', 'fixed-bills', ov.out.fixed],
+      ['home.flow_fixed', 'fixed', ov.out.fixed],
       ['home.flow_spend', 'spend', ov.out.spend],
       ['home.flow_savings', 'savings', ov.out.savings],
       ...(ov.spare > 0 ? [['home.flow_spare', 'spare', ov.spare]] : []),
@@ -74,7 +74,7 @@ export function Home() {
   ).map(([key, cls, value]) => ({ key, cls, value, share: ov.income.money_in > 0 ? value / ov.income.money_in : 0 }))
   const flowConfig = Object.fromEntries(flow.map((s) => [s.cls, { label: t(s.key), color: FLOW_COLORS[s.cls] }])) satisfies ChartConfig
   const histConfig = { money_in: { label: t('home.in'), color: 'var(--c-in)' }, money_out: { label: t('home.out'), color: 'var(--c-out)' } } satisfies ChartConfig
-  const history = ov.history.map((h) => ({ ...h, m: tr.month(h.month).slice(0, 3) }))
+  const history = ov.history.map((h) => ({ ...h, m: tr.shortMonth(h.month) }))
   const categories = report.by_category.map((c) => ({ name: c.category === '-' ? t('home.no_category') : c.category, total: c.total }))
   const moneyRow = (value: unknown, name: unknown, item: { color?: string }) => (
     <>
@@ -154,7 +154,7 @@ export function Home() {
             {flow.map((s) => (
               <li key={s.cls}>
                 <span className="key">
-                  <i className={s.cls} />
+                  <i style={{ background: FLOW_COLORS[s.cls] }} />
                   {t(s.key)}
                 </span>
                 <span className="v">{money(s.value)}</span>
@@ -283,12 +283,12 @@ export function Home() {
                       return (
                         <TableRow key={d.kind + d.id} className={cn(d.status, done(d) && 'done')}>
                           <TableCell className="day">{String(d.day).padStart(2, '0')}</TableCell>
-                          <TableHead scope="row" className="font-normal">
+                          <RowHead>
                             <span className="what">
                               <Kind />
                               {d.name}
                             </span>
-                          </TableHead>
+                          </RowHead>
                           <TableCell className={cn('num', d.kind === 'income' && 'in')}>
                             {d.kind === 'income' && '+ '}
                             {money(d.amount)}

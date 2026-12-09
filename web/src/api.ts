@@ -114,12 +114,13 @@ export function glide<T>(change: () => Promise<T>): Promise<T> {
   })
 }
 
-/** One error toast for changes made outside a cell (cells show their own). */
-export function showError(message: string) {
-  toast.error(message)
+/** One error toast for changes made outside a cell (cells show their own): a text, or an error
+ * shown by its status when byStatus has one, else by its own message. */
+export function showError(err: unknown, byStatus: Record<number, string> = {}) {
+  toast.error(typeof err === 'string' ? err : ((err instanceof ApiError && byStatus[err.status]) || (err as Error).message))
 }
 
 /** Runs a change, showing its error. */
 export function act(p: Promise<unknown>) {
-  p.catch((e: Error) => showError(e.message))
+  p.catch((e) => showError(e))
 }
