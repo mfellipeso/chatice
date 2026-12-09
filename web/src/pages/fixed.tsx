@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { act, list, write } from '../api'
+import { list} from '../api'
 import { thisMonth, useTr } from '../i18n'
 import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
 
@@ -17,7 +17,7 @@ export function Fixed() {
       className: 'check-cell',
       cell: (r, ctx) =>
         !ctx.draft && (
-          <Check checked={!!r.paid} label={t('fixed.paid') + ': ' + r.name} onToggle={() => act(write('PUT', '/fixed_bills/' + r.id + '/months/' + month, { paid: !r.paid }))} />
+          <Check checked={!!r.paid} label={t('fixed.paid') + ': ' + r.name} onToggle={() => ctx.save({ paid: !r.paid }, { method: 'PUT', path: '/fixed_bills/' + r.id + '/months/' + month, body: { paid: !r.paid } })} />
         ),
     },
     { head: t('fixed.name'), cell: (r, ctx) => <Field row={r} field="name" ctx={ctx} label={t('fixed.name')} placeholder={t('fixed.name')} className="ink" /> },
@@ -44,7 +44,7 @@ export function Fixed() {
           <h2 className="pane-title" id="fixed-title">
             {t('fixed.all')} <span className="dim">{fixed.length}</span>
           </h2>
-          <Toolbar month={month} onNew={drafts.add} />
+          <Toolbar month={month} onNew={drafts.addTop} />
           <Rows
             resource="fixed_bills"
             rows={fixed}

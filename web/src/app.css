@@ -2,8 +2,16 @@
    eyes (no pure white or black, low-chroma borders) via light-dark(); the scheme follows the
    system unless the toggle pins one through <meta name="color-scheme">. */
 
+/* Rows glide to their new place (view transitions); the rest of the page is not captured. */
+::view-transition { pointer-events: none; }
+::view-transition-group(*) { animation-duration: 0.2s; animation-timing-function: ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
 :root {
   --logo: url(/logo.svg);
+  view-transition-name: none;
   color-scheme: light dark;
 
   &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }

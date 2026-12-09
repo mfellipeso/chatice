@@ -72,13 +72,39 @@ export const sessionQuery = queryOptions({
   staleTime: Infinity,
 })
 
-/** A change: every view may show it, so everything refetches. */
+/** A change: every view may show it, so everything refetches; it settles once the views
+ * on screen have the new data. */
 export async function write<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   try {
     return await api<T>(path, { method, body })
   } finally {
-    void queryClient.invalidateQueries()
+    await queryClient.invalidateQueries()
   }
+}
+
+type Transition = { updateCallbackDone: Promise<void> }
+type WithTransitions = { startViewTransition?: (update: () => Promise<void>) => Transition }
+
+/** Shows a change to a row at once, before the server answers (the refetch after the write
+ * puts the server's version back, also when it refused). */
+export function patchRows(resource: string, id: unknown, patch: Row) {
+  queryClient.setQueriesData<Page>({ queryKey: [resource] }, (p) => p && { ...p, data: p.data.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
+}
+
+/** Runs a change that moves rows (a check sinks a row to the done ones) as a view transition,
+ * so each row glides to its new place. The transition covers only the local update (patchRows):
+ * the request goes on behind it. Without view transitions, or with reduced motion, the rows
+ * just move. */
+export function glide<T>(change: () => Promise<T>): Promise<T> {
+  const doc = document as Document & WithTransitions
+  if (!doc.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change()
+  return new Promise<T>((resolve, reject) => {
+    doc.startViewTransition!(async () => {
+      change().then(resolve, reject)
+      // React Query notifies on a timer; React then commits the moved rows.
+      await new Promise((r) => setTimeout(r, 16))
+    })
+  })
 }
 
 // One error line for changes made outside a cell (cells show their own).

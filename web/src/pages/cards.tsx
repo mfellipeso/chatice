@@ -49,12 +49,12 @@ export function Cards() {
           <h2 className="pane-title" id="cards-title">
             {t('cards.all')} <span className="dim">{cards.length}</span>
           </h2>
-          <Toolbar search onNew={drafts.add} />
+          <Toolbar search onNew={drafts.addTop} />
           <Rows
             resource="cards"
             rows={cards}
             cols={cols}
-            del={(k) => ({ name: k.name, confirm: t('cards.confirm_delete') })}
+            del={(k) => ({ name: k.name })}
             drafts={drafts}
             create={{ keys: ['name'] }}
             addLabel={t('cards.new_card')}
@@ -110,7 +110,6 @@ export function Card() {
             <span className="small-link">{facts.join(' · ')}</span>
             <Delete
               label={t('cards.delete_card')}
-              confirm={t('cards.confirm_delete')}
               onDelete={() => act(write('DELETE', '/cards/' + id).then(() => navigate({ to: '/cards' })))}
             />
           </div>
@@ -128,7 +127,7 @@ export function Card() {
           <h2 className="pane-title" id="charges-title">
             {t('cards.charges')} <span className="dim">{charges.length}</span>
           </h2>
-          <Toolbar month={f.month ?? ''} search onNew={drafts.add} />
+          <Toolbar month={f.month ?? ''} search onNew={drafts.addTop} />
           <Rows
             resource="card_charges"
             rows={charges}

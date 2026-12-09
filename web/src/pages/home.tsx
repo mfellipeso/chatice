@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { act, list, view, write } from '../api'
+import { list, view, write } from '../api'
 import { addMonths, thisMonth, useTr } from '../i18n'
 import { Check, cx, Icon, Meter, useFilters, useTitle } from '../ui'
 import { ListsTable } from './shopping'
@@ -279,7 +279,7 @@ export function Home() {
                           {money(d.amount)}
                         </td>
                         <td className="check-cell">
-                          <Check checked={done(d)} label={d.name + ': ' + t('status.' + d.status)} onToggle={() => act(pay(d, ov.month))} />
+                          <Check checked={done(d)} label={d.name + ': ' + t('status.' + d.status)} onToggle={() => pay(d, ov.month)} />
                         </td>
                         <td className="state">
                           {d.status === 'late' ? <Icon name="alert" /> : done(d) && <Icon name="check" />}

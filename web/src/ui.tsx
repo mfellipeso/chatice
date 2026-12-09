@@ -1,6 +1,6 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { act, write, type Row } from './api'
+import { act, glide, patchRows, write, type Row } from './api'
 import { kindOf, parseField } from './fields'
 import { useTr } from './i18n'
 
@@ -99,6 +99,12 @@ export function Cell(props: {
   const { shown, raw = shown, label, placeholder, className, field, onSave } = props
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
+  // While editing, the cell keeps at least the width it had, so its column does not jump.
+  const [width, setWidth] = useState<number>()
+  const start = (el: HTMLElement) => {
+    if (!editing) setWidth(el.getBoundingClientRect().width)
+    setEditing(true)
+  }
   const cancel = useRef(false)
   const done = async (text: string) => {
     setEditing(false)
@@ -121,12 +127,14 @@ export function Cell(props: {
       tabIndex={editing ? -1 : 0}
       role={editing ? undefined : 'textbox'}
       aria-label={editing ? undefined : label}
-      onFocus={() => setEditing(true)}
-      onClick={() => setEditing(true)}
+      style={editing && width ? { minWidth: width } : undefined}
+      onFocus={(e) => start(e.currentTarget)}
+      onClick={(e) => start(e.currentTarget)}
     >
       {editing ? (
         <input
           autoFocus
+          size={1}
           defaultValue={raw}
           aria-label={label}
           aria-invalid={error ? true : undefined}
@@ -149,7 +157,11 @@ export function Cell(props: {
 
 /** What a table cell can do with its row: save fields (a draft row keeps them until its key
  * fields are filled, then it is created). */
-export type Ctx = { save: (patch: Row) => Promise<unknown>; draft: boolean }
+export type Ctx = {
+  /** Saves fields: shown at once, then sent (by PATCH, or by request when given). */
+  save: (patch: Row, request?: { method: string; path: string; body?: unknown }) => Promise<unknown>
+  draft: boolean
+}
 
 /** A cell bound to a row field, shown and parsed by the field's kind (money, day, number). */
 export function Field(props: {
@@ -185,15 +197,17 @@ export function Field(props: {
   )
 }
 
-/** The ink checkbox. */
-export function Check({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => void }) {
-  return <button type="button" className={cx('check', checked && 'checked')} aria-pressed={checked} aria-label={label} onClick={onToggle} />
+/** The ink checkbox; its row glides to where it now belongs. */
+export function Check({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => Promise<unknown> }) {
+  return (
+    <button type="button" className={cx('check', checked && 'checked')} aria-pressed={checked} aria-label={label} onClick={() => act(glide(onToggle))} />
+  )
 }
 
-/** The trash button; asks first. */
-export function Delete({ label, confirm, onDelete }: { label: string; confirm?: string; onDelete: () => void }) {
+/** The trash button. */
+export function Delete({ label, onDelete }: { label: string; onDelete: () => void }) {
   return (
-    <button type="button" className="icon-btn danger" aria-label={label} title={label} onClick={() => window.confirm(confirm || label + '?') && onDelete()}>
+    <button type="button" className="icon-btn danger" aria-label={label} title={label} onClick={onDelete}>
       <Icon name="trash" />
     </button>
   )
@@ -255,7 +269,20 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
             <span className="icon-btn" data-toggle-month aria-hidden="true">
               <Icon name="calendar" />
             </span>
-            <input type="month" value={props.month} aria-label={t('ui.month')} onChange={(e) => set({ month: e.currentTarget.value })} />
+            <input
+              type="month"
+              value={props.month}
+              aria-label={t('ui.month')}
+              onChange={(e) => set({ month: e.currentTarget.value })}
+              onClick={(e) => {
+                // The field covers the calendar icon: a click anywhere opens the native picker.
+                try {
+                  e.currentTarget.showPicker()
+                } catch {
+                  // no picker for month fields (Firefox): it stays a text field
+                }
+              }}
+            />
           </form>
         )}
         {props.search && (
@@ -286,7 +313,7 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
           </button>
         )}
         {props.onNew && (
-          <button type="button" className="primary small new-btn" onClick={props.onNew}>
+          <button type="button" className="primary small new-btn" onClick={() => props.onNew!()}>
             <Icon name="plus" />
             {t('ui.new')}
           </button>
@@ -316,7 +343,7 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
   )
 }
 
-export type Draft = { id: number; values: Row }
+export type Draft = { id: number; values: Row; top: boolean }
 
 // The draft just added, whose first cell gets the focus.
 let fresh = 0
@@ -326,7 +353,10 @@ export function useDrafts() {
   const [list, setList] = useState<Draft[]>([])
   return {
     list,
-    add: () => setList((l) => [...l, { id: (fresh = Date.now()), values: {} }]),
+    /** A row at the end (the table's foot button). */
+    add: () => setList((l) => [...l, { id: (fresh = Date.now()), values: {}, top: false }]),
+    /** A row at the top (the toolbar's "New"). */
+    addTop: () => setList((l) => [{ id: (fresh = Date.now()), values: {}, top: true }, ...l]),
     drop: (id: number) => setList((l) => l.filter((d) => d.id !== id)),
     patch: (id: number, values: Row) => setList((l) => l.map((d) => (d.id === id ? { ...d, values } : d))),
   }
@@ -352,7 +382,7 @@ export function Rows(props: {
   rows: Row[]
   cols: Col[]
   rowClass?: (r: Row) => string | undefined
-  del?: (r: Row) => { name: string; confirm?: string }
+  del?: (r: Row) => { name: string }
   drafts?: Drafts
   /** New rows: fields they need before they are created, fixed and default values. */
   create?: { keys: string[]; extra?: Row; defaults?: Row }
@@ -360,7 +390,13 @@ export function Rows(props: {
 }) {
   const { t } = useTr()
   const { resource, rows, cols, drafts, create } = props
-  const ctxOf = (r: Row): Ctx => ({ save: (patch) => write('PATCH', '/' + resource + '/' + r.id, patch), draft: false })
+  const ctxOf = (r: Row): Ctx => ({
+    draft: false,
+    save: (patch, request) => {
+      patchRows(resource, r.id, patch)
+      return request ? write(request.method, request.path, request.body) : write('PATCH', '/' + resource + '/' + r.id, patch)
+    },
+  })
   const draftCtx = (d: Draft): Ctx => ({
     draft: true,
     save: async (patch) => {
@@ -386,6 +422,32 @@ export function Rows(props: {
         </td>
       )
     })
+  // Done rows sink below the open ones (stable: each group keeps the server's order).
+  const done = (r: Row) => (props.rowClass?.(r) ?? '').split(' ').includes('done')
+  const ordered = [...rows].sort((a, b) => Number(done(a)) - Number(done(b)))
+  const draftRows = (top: boolean) =>
+    drafts?.list
+      .filter((d) => d.top === top)
+      .map((d) => (            
+              <tr
+                key={'draft' + d.id}
+                ref={(el) => {
+                  if (el && d.id === fresh) {
+                    fresh = 0
+                    // The first field it needs, else the first one.
+                    const key = create?.keys[0]
+                    ;(el.querySelector<HTMLElement>('.cell[data-field="' + key + '"]') ?? el.querySelector<HTMLElement>('.cell'))?.focus()
+                  }
+                }}
+              >
+                {tds({ ...create?.defaults, ...d.values }, draftCtx(d))}
+                {props.del && (
+                  <td className="row-actions">
+                    <Delete label={t('ui.delete')} onDelete={() => drafts.drop(d.id)} />
+                  </td>
+                )}
+              </tr>
+            ))
   return (
     <>
       <div className="table-wrap">
@@ -405,45 +467,26 @@ export function Rows(props: {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className={props.rowClass?.(r)}>
+            {draftRows(true)}
+            {ordered.map((r) => (
+              <tr key={r.id} className={props.rowClass?.(r)} style={{ viewTransitionName: 'row-' + resource + '-' + r.id }}>
                 {tds(r, ctxOf(r))}
                 {props.del && (
                   <td className="row-actions">
                     <Delete
                       label={t('ui.delete') + ': ' + props.del(r).name}
-                      confirm={props.del(r).confirm}
                       onDelete={() => act(write('DELETE', '/' + resource + '/' + r.id))}
                     />
                   </td>
                 )}
               </tr>
             ))}
-            {drafts?.list.map((d) => (
-              <tr
-                key={'draft' + d.id}
-                ref={(el) => {
-                  if (el && d.id === fresh) {
-                    fresh = 0
-                    // The first field it needs, else the first one.
-                    const key = create?.keys[0]
-                    ;(el.querySelector<HTMLElement>('.cell[data-field="' + key + '"]') ?? el.querySelector<HTMLElement>('.cell'))?.focus()
-                  }
-                }}
-              >
-                {tds({ ...create?.defaults, ...d.values }, draftCtx(d))}
-                {props.del && (
-                  <td className="row-actions">
-                    <Delete label={t('ui.delete')} onDelete={() => drafts.drop(d.id)} confirm={t('ui.delete') + '?'} />
-                  </td>
-                )}
-              </tr>
-            ))}
+            {draftRows(false)}
           </tbody>
         </table>
       </div>
       {drafts && props.addLabel && (
-        <button type="button" className="add-row" onClick={drafts.add}>
+        <button type="button" className="add-row" onClick={() => drafts.add()}>
           <Icon name="plus" />
           {props.addLabel}
         </button>

@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { act, list } from '../api'
+import { list } from '../api'
 import { useTr } from '../i18n'
 import { Check, Crumbs, Field, Icon, Rows, sum, Toolbar, Totals, useDrafts, useTitle, type Col } from '../ui'
 
@@ -14,7 +14,7 @@ export function Wishes() {
       head: t('wishes.bought'),
       hidden: true,
       className: 'check-cell',
-      cell: (w, ctx) => !ctx.draft && <Check checked={w.bought} label={t('wishes.bought') + ': ' + w.item} onToggle={() => act(ctx.save({ bought: !w.bought }))} />,
+      cell: (w, ctx) => !ctx.draft && <Check checked={w.bought} label={t('wishes.bought') + ': ' + w.item} onToggle={() => ctx.save({ bought: !w.bought })} />,
     },
     { head: t('wishes.item'), cell: (w, ctx) => <Field row={w} field="item" ctx={ctx} label={t('wishes.item')} placeholder={t('wishes.item')} className="ink" /> },
     {
@@ -48,7 +48,7 @@ export function Wishes() {
           <h2 className="pane-title" id="wishes-title">
             {t('wishes.all')} <span className="dim">{wishes.length}</span>
           </h2>
-          <Toolbar onNew={drafts.add} />
+          <Toolbar onNew={drafts.addTop} />
           <Rows
             resource="wishes"
             rows={wishes}

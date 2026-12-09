@@ -88,7 +88,7 @@ export function Pots() {
                       {t('pots.take')}
                     </button>
                   </form>
-                  <Delete label={t('ui.delete') + ': ' + p.name} confirm={t('pots.confirm_delete')} onDelete={() => act(write('DELETE', '/pots/' + p.id))} />
+                  <Delete label={t('ui.delete') + ': ' + p.name} onDelete={() => act(write('DELETE', '/pots/' + p.id))} />
                 </div>
               </section>
             )

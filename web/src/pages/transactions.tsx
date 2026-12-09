@@ -31,7 +31,7 @@ export function Transactions() {
       head: t('ledger.paid'),
       hidden: true,
       className: 'check-cell',
-      cell: (r, ctx) => r.type === 'bill' && !ctx.draft && <Check checked={!!r.paid} label={t('ledger.paid')} onToggle={() => act(ctx.save({ paid: !r.paid }))} />,
+      cell: (r, ctx) => r.type === 'bill' && !ctx.draft && <Check checked={!!r.paid} label={t('ledger.paid')} onToggle={() => ctx.save({ paid: !r.paid })} />,
     },
     { head: t('ledger.date'), className: 'dim', cell: (r, ctx) => <Field row={r} field="date" ctx={ctx} label={t('ledger.date')} placeholder={ctx.draft ? tr.date(now) : '—'} /> },
     { head: t('ledger.description'), cell: (r, ctx) => <Field row={r} field="description" ctx={ctx} label={t('ledger.description')} placeholder={t('ledger.description')} className="ink" /> },
@@ -79,7 +79,7 @@ export function Transactions() {
           <h2 className="pane-title" id="ledger-title">
             {t('ledger.all')} <span className="dim">{rows.length}</span>
           </h2>
-          <Toolbar month={f.month ?? ''} search chips={[{ label: 'type.all' }, ...TYPES.map((k) => ({ value: k, label: 'type.' + k }))]} onNew={drafts.add} />
+          <Toolbar month={f.month ?? ''} search chips={[{ label: 'type.all' }, ...TYPES.map((k) => ({ value: k, label: 'type.' + k }))]} onNew={drafts.addTop} />
           <Rows
             resource="transactions"
             rows={rows}

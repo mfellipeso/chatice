@@ -1,5 +1,5 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { act, api, list, sessionQuery, view, write } from '../api'
+import { act, api, list, sessionQuery, view} from '../api'
 import { thisMonth, useTr } from '../i18n'
 import { Check, Crumbs, Field, PersonSelect, Rows, Toolbar, Totals, useDrafts, useFilters, useTitle, type Col } from '../ui'
 
@@ -35,7 +35,7 @@ export function Balance() {
           <Check
             checked={!!r.paid}
             label={t('balance.paid') + ': ' + r.name}
-            onToggle={() => act(write('PUT', '/income_sources/' + r.id + '/months/' + month, { paid: !r.paid }))}
+            onToggle={() => ctx.save({ paid: !r.paid }, { method: 'PUT', path: '/income_sources/' + r.id + '/months/' + month, body: { paid: !r.paid } })}
           />
         ),
     },
@@ -66,7 +66,7 @@ export function Balance() {
           <h2 className="pane-title" id="incomes-title">
             {t('balance.incomes')} <span className="dim">{incomes.length}</span>
           </h2>
-          <Toolbar month={month} onNew={newIncome.add} />
+          <Toolbar month={month} onNew={newIncome.addTop} />
           <Rows
             resource="income_sources"
             rows={incomes}
@@ -84,7 +84,7 @@ export function Balance() {
           <h2 className="pane-title" id="deposits-title">
             {t('balance.deposits')} · {tr.month(month)} <span className="dim">{deposits.length}</span>
           </h2>
-          <Toolbar onNew={newDeposit.add} />
+          <Toolbar onNew={newDeposit.addTop} />
           <Rows
             resource="deposits"
             rows={deposits}

@@ -120,7 +120,7 @@ export function Admin() {
                           </td>
                           <td>{u.locale}</td>
                           <td>
-                            <Delete label={t('ui.delete') + ': ' + u.username} confirm={t('admin.confirm_delete')} onDelete={() => act(write('DELETE', '/admin/users/' + u.id))} />
+                            <Delete label={t('ui.delete') + ': ' + u.username} onDelete={() => act(write('DELETE', '/admin/users/' + u.id))} />
                           </td>
                         </tr>
                       )

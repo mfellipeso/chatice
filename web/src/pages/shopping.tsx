@@ -14,7 +14,7 @@ export function ListsTable({ lists }: { lists: Row[] }) {
       head: t('shopping.done'),
       hidden: true,
       className: 'check-cell',
-      cell: (l, ctx) => <Check checked={l.done} label={t('shopping.done') + ': ' + (l.name ?? '')} onToggle={() => act(ctx.save({ done: !l.done }))} />,
+      cell: (l, ctx) => <Check checked={l.done} label={t('shopping.done') + ': ' + (l.name ?? '')} onToggle={() => ctx.save({ done: !l.done })} />,
     },
     { head: t('shopping.date'), cell: (l) => <span className="ink">{tr.date(l.date)}</span> },
     {
@@ -105,7 +105,7 @@ export function ShoppingList() {
       className: 'check-cell',
       cell: (i, c) => {
         const bought = i.status === 'bought'
-        return <Check checked={bought} label={t('shopping.bought') + ': ' + (i.item ?? '')} onToggle={() => act(c.save({ status: bought ? 'pending' : 'bought' }))} />
+        return <Check checked={bought} label={t('shopping.bought') + ': ' + (i.item ?? '')} onToggle={() => c.save({ status: bought ? 'pending' : 'bought' })} />
       },
     },
     { head: t('shopping.item'), cell: (i, c) => <Field row={i} field="item" ctx={c} label={t('shopping.item')} placeholder={t('shopping.item')} className="ink" /> },
@@ -129,7 +129,6 @@ export function ShoppingList() {
             </button>
             <Delete
               label={t('shopping.delete_list')}
-              confirm={t('shopping.confirm_delete_list')}
               onDelete={() => act(write('DELETE', '/shopping_lists/' + id).then(() => navigate({ to: '/shopping' })))}
             />
           </div>
@@ -153,7 +152,7 @@ export function ShoppingList() {
               { value: 'pending', label: 'shopping.pending' },
               { value: 'bought', label: 'shopping.bought' },
             ]}
-            onNew={drafts.add}
+            onNew={drafts.addTop}
           />
           <Rows
             resource="shopping_items"
