@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chips, filters, isNewCategory, localDate, maskMoney, parseField, pasteMoney, picked, saveText, scoped, toggle } from './fields.ts'
+import { chips, filters, maskDate, isNewCategory, localDate, maskMoney, parseField, pasteMoney, picked, saveText, scoped, toggle } from './fields.ts'
 
 test('amounts typed either way', () => {
   assert.equal(parseField('amount', '12,90'), 12.9)
@@ -98,4 +98,24 @@ test('a cell save reports its error instead of throwing', async () => {
     'invalid',
   )
   assert.equal(await saveText('b', 'a', () => Promise.reject(new Error('refused'))), 'refused')
+})
+
+test('dates are formatted as they are typed', () => {
+  assert.equal(maskDate('1', 'pt-BR'), '1')
+  assert.equal(maskDate('14', 'pt-BR'), '14')
+  assert.equal(maskDate('141', 'pt-BR'), '14/1')
+  assert.equal(maskDate('14/122', 'pt-BR'), '14/12/2')
+  assert.equal(maskDate('14122026', 'pt-BR'), '14/12/2026')
+  assert.equal(maskDate('14/12/20261', 'pt-BR'), '14/12/2026', 'no more than a day')
+  assert.equal(maskDate('14/12/', 'pt-BR'), '14/12', 'backspace over a slash removes it')
+  assert.equal(maskDate('202612', 'en'), '2026-12')
+  assert.equal(maskDate('20261214', 'en'), '2026-12-14')
+  assert.equal(maskDate('', 'pt-BR'), '')
+  assert.equal(parseField('date', maskDate('14122026', 'pt-BR')), '2026-12-14')
+})
+
+test('a pasted date in either form is shown the local way', () => {
+  assert.equal(maskDate('2026-12-14', 'pt-BR', true), '14/12/2026')
+  assert.equal(maskDate('14/12/2026', 'en', true), '2026-12-14')
+  assert.equal(maskDate('14122026', 'pt-BR', true), '14/12/2026')
 })

@@ -25,7 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group'
 import { draftBody, missing, type Create } from './drafts'
-import { chips, isNewCategory, kindOf, localDate, maskMoney, parseField, pasteMoney, filters, picked, saveText, scoped, toggle, type Filters } from './fields'
+import { chips, isNewCategory, kindOf, localDate, maskDate, maskMoney, parseField, pasteMoney, filters, picked, saveText, scoped, toggle, type Filters } from './fields'
 import { thisMonth, today, useTr } from './i18n'
 
 /** "None" or "all" in a Radix Select or ToggleGroup, whose items cannot have an empty value. */
@@ -46,8 +46,10 @@ function Cell(props: {
 }) {
   const { shown, raw = shown, label, placeholder, className, field, onSave, onEnter } = props
   const { locale } = useTr()
-  // Money is formatted as it is typed (the digits are cents).
-  const money = field !== undefined && kindOf(field) === 'money'
+  // Money and dates are formatted as they are typed (money digits are cents).
+  const kind = field === undefined ? 'text' : kindOf(field)
+  const money = kind === 'money'
+  const date = kind === 'date'
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
   // What is being typed: drawn (hidden) in the cell so it keeps its size and the text its place.
@@ -94,12 +96,12 @@ function Cell(props: {
             aria-label={label}
             aria-invalid={error ? true : undefined}
             placeholder={placeholder}
-            inputMode={money ? 'numeric' : undefined}
+            inputMode={money || date ? 'numeric' : undefined}
             onChange={(e) => {
               const text = e.currentTarget.value.replace(/\n/g, ' ')
               // a pasted amount is read as written; typed digits fill from the cents
               const pasted = (e.nativeEvent as InputEvent).inputType === 'insertFromPaste'
-              setDraft(!money ? text : pasted ? pasteMoney(text, locale) : maskMoney(text, locale))
+              setDraft(money ? (pasted ? pasteMoney(text, locale) : maskMoney(text, locale)) : date ? maskDate(text, locale, pasted) : text)
             }}
             onBlur={(e) => done(e.currentTarget.value)}
             onKeyDown={(e) => {

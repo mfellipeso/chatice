@@ -85,6 +85,18 @@ export async function saveText(text: string, raw: string, save: (text: string) =
   }
 }
 
+/** A date as it is typed: the digits fill "dd/mm/yyyy" (BR) or "yyyy-mm-dd" (en), separators
+ * added as they come. A pasted whole date in either form is shown the local way. */
+export function maskDate(text: string, locale: string, pasted = false): string {
+  const br = locale === 'pt-BR'
+  const whole = pasted ? day(text) : undefined
+  if (whole) return br ? whole.split('-').reverse().join('/') : whole
+  const d = text.replace(/\D/g, '').slice(0, 8)
+  const [sep, cuts] = br ? ['/', [2, 4]] : ['-', [4, 6]]
+  const parts = [d.slice(0, cuts[0]), d.slice(cuts[0], cuts[1]), d.slice(cuts[1])].filter(Boolean)
+  return parts.join(sep)
+}
+
 /** A pasted amount, read as written ("50" is fifty), formatted like a typed one. */
 export function pasteMoney(text: string, locale: string): string {
   const v = amount(text)
