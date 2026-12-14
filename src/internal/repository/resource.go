@@ -204,6 +204,22 @@ func (h *Household) List(ctx context.Context, r *Resource, q domain.ListQuery) (
 		if !ok {
 			return domain.Page{}, fmt.Errorf("unsupported filter: %s", f.name)
 		}
+		// Text filters take several values, comma-separated: "food,home" is food or home.
+		if s, ok := v.(string); ok && strings.Contains(s, ",") {
+			var marks []string
+			for part := range strings.SplitSeq(s, ",") {
+				if part = strings.TrimSpace(part); part != "" {
+					marks = append(marks, "?")
+					args = append(args, part)
+				}
+			}
+			if len(marks) == 0 {
+				marks = []string{"NULL"} // only commas: no value, so nothing matches
+			}
+			wheres = append(wheres, column+" IN ("+strings.Join(marks, ", ")+")")
+
+			continue
+		}
 		wheres = append(wheres, column+" = ?")
 		args = append(args, v)
 	}

@@ -49,6 +49,7 @@ export function ListsTable({ lists }: { lists: Row[] }) {
   return <Rows resource="shopping_lists" rows={lists} cols={cols} rowClass={(l) => (l.done ? 'done' : undefined)} />
 }
 
+// Open and done together is every list, as is neither.
 const done = (status?: string) => (status === 'open' ? false : status === 'done' ? true : undefined)
 
 export function Shopping() {

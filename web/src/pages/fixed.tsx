@@ -7,8 +7,9 @@ import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters
 export function Fixed() {
   const { t, money } = useTr()
   useTitle(t('fixed.title'))
-  const month = useFilters().month ?? thisMonth()
-  const fixed = useSuspenseQuery(list('fixed_bills', { month })).data.data
+  const f = useFilters()
+  const month = f.month ?? thisMonth()
+  const fixed = useSuspenseQuery(list('fixed_bills', { month, search: f.q })).data.data
   const drafts = useDrafts()
   const cols: Col[] = [
     {
@@ -44,7 +45,7 @@ export function Fixed() {
           <h2 className="pane-title" id="fixed-title">
             {t('fixed.all')} <span className="dim">{fixed.length}</span>
           </h2>
-          <Toolbar month={month} onNew={drafts.addTop} />
+          <Toolbar month={month} search onNew={drafts.addTop} />
           <Rows
             resource="fixed_bills"
             rows={fixed}

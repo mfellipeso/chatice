@@ -36,9 +36,27 @@ func fields(v any) (map[string]any, error) {
 	return values, json.Unmarshal(raw, &values)
 }
 
+// cleanCategory trims a category being written and refuses commas: list filters read a comma as
+// "or" (category=food,home).
+func cleanCategory(values map[string]any) error {
+	c, ok := values["category"].(string)
+	if !ok {
+		return nil
+	}
+	if strings.Contains(c, ",") {
+		return errors.New("category cannot contain a comma")
+	}
+	values["category"] = strings.TrimSpace(c)
+
+	return nil
+}
+
 func (h *Household) insert(ctx context.Context, r *repository.Resource, v any) (domain.Row, error) {
 	values, err := fields(v)
 	if err != nil {
+		return nil, err
+	}
+	if err := cleanCategory(values); err != nil {
 		return nil, err
 	}
 
@@ -63,6 +81,10 @@ func (h *Household) Create(ctx context.Context, r *repository.Resource, v any) (
 }
 
 func (h *Household) Update(ctx context.Context, r *repository.Resource, u domain.Update) (domain.Row, error) {
+	if err := cleanCategory(u.Set); err != nil {
+		return nil, err
+	}
+
 	return h.repo.Update(ctx, r, u)
 }
 
@@ -108,6 +130,13 @@ func (h *Household) AddItem(ctx context.Context, item domain.NewShoppingItem) (d
 	return h.insert(ctx, &repository.ShoppingItems, item)
 }
 
+// Categories lists the categories in use, most used first, so new entries reuse them.
+func (h *Household) Categories(ctx context.Context, _ domain.NoInput) (domain.Categories, error) {
+	names, err := h.repo.Categories(ctx)
+
+	return domain.Categories{Data: names}, err
+}
+
 // Retypable are the types a ledger entry can switch between; the others come from its links.
 var Retypable = []string{"one_off", "bill", "income"}
 
@@ -121,6 +150,15 @@ func checkType(t string) error {
 
 // CreateTransaction records a ledger entry; a type other than one_off is applied as a retype.
 func (h *Household) CreateTransaction(ctx context.Context, t domain.NewTransaction) (domain.Row, error) {
+	if t.Description == nil || strings.TrimSpace(*t.Description) == "" {
+		return nil, errors.New("description is required")
+	}
+	// A bill can wait for its amount; anything else needs one, and never zero or less.
+	if t.Amount != nil || t.DueDate == nil {
+		if err := positive(t.Amount); err != nil {
+			return nil, err
+		}
+	}
 	kind := t.Type
 	t.Type = nil
 	if kind != nil && *kind != "one_off" {
@@ -139,6 +177,9 @@ func (h *Household) CreateTransaction(ctx context.Context, t domain.NewTransacti
 // UpdateTransaction changes a ledger entry; set.type (one_off, bill, income) switches its type.
 // Card, fixed and piggy-bank entries keep theirs: they come from what they are linked to.
 func (h *Household) UpdateTransaction(ctx context.Context, u domain.Update) (domain.Row, error) {
+	if err := cleanCategory(u.Set); err != nil {
+		return nil, err
+	}
 	if raw, ok := u.Set["type"]; ok {
 		delete(u.Set, "type")
 		t, _ := raw.(string)
