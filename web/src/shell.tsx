@@ -1,14 +1,26 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { ChevronDown, Moon, Sun } from 'lucide-react'
+import { ChevronDown, LogOut, Moon, Settings, Sun, User } from 'lucide-react'
 import { Fragment, useEffect } from 'react'
 import { api, queryClient, sessionQuery } from './api'
 import { Button } from './components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from './components/ui/dropdown-menu'
 import { Toaster } from './components/ui/sonner'
-import { adoptLocale, LOCALES, setLocale, useTr } from './i18n'
+import { adoptLocale, LOCALES, setLocale, useTr, type Locale } from './i18n'
+import { initials } from './initials'
+import type { User as Account } from './api'
 
-/** The layout: header (brand, navigation, language, theme), the page and the footer. */
+/** The layout: header (brand, navigation, user menu), the page and the footer. Signed out, the
+ * language and theme switches sit in the header; signed in, they move into the user menu. */
 export function Shell() {
   const { t } = useTr()
   const session = useQuery(sessionQuery).data
@@ -24,13 +36,18 @@ export function Shell() {
             <b>chat</b>ice
           </span>
         </Link>
-        <span className="crumb">{t('app.tagline')}</span>
         <nav className="links" aria-label={t('app.title')}>
-          {session && <UserNav admin={session.user.admin} />}
+          {session && <UserNav />}
         </nav>
         <div className="controls">
-          <Languages />
-          <ThemeToggle />
+          {session ? (
+            <UserMenu user={session.user} />
+          ) : (
+            <>
+              <Languages />
+              <ThemeToggle />
+            </>
+          )}
         </div>
       </header>
       <main>
@@ -47,14 +64,8 @@ export function Shell() {
   )
 }
 
-function UserNav({ admin }: { admin: boolean }) {
+function UserNav() {
   const { t } = useTr()
-  const navigate = useNavigate()
-  const logout = async () => {
-    await api('/logout', { method: 'POST' })
-    queryClient.clear()
-    await navigate({ to: '/login' })
-  }
   return (
     <>
       <Link to="/" activeOptions={{ exact: true }}>
@@ -64,7 +75,6 @@ function UserNav({ admin }: { admin: boolean }) {
       <Link to="/shopping">{t('nav.shopping')}</Link>
       <Link to="/cards">{t('nav.cards')}</Link>
       <Link to="/pots">{t('nav.pots')}</Link>
-      {admin && <Link to="/admin">{t('nav.admin')}</Link>}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" className="linkish more-btn">
@@ -81,14 +91,67 @@ function UserNav({ admin }: { admin: boolean }) {
           <DropdownMenuItem asChild>
             <Link to="/wishes">{t('nav.wishes')}</Link>
           </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link to="/profile">{t('nav.profile')}</Link>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={logout}>{t('nav.logout')}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </>
+  )
+}
+
+/** The account, the admin pages and the preferences, behind the user's initials. */
+function UserMenu({ user }: { user: Account }) {
+  const { t, locale } = useTr()
+  const navigate = useNavigate()
+  const logout = async () => {
+    await api('/logout', { method: 'POST' })
+    queryClient.clear()
+    await navigate({ to: '/login' })
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="icon" className="rounded-full text-xs font-semibold" title={user.display_name}>
+          <span aria-hidden="true">{initials(user.display_name)}</span>
+          <span className="sr-only">{t('nav.account')}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-52">
+        <DropdownMenuLabel>{user.display_name}</DropdownMenuLabel>
+        <DropdownMenuItem asChild>
+          <Link to="/profile">
+            <User /> {t('nav.profile')}
+          </Link>
+        </DropdownMenuItem>
+        {user.admin && (
+          <DropdownMenuItem asChild>
+            <Link to="/admin">
+              <Settings /> {t('nav.admin')}
+            </Link>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t('nav.language')}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={locale} onValueChange={(l) => setLocale(l as Locale)}>
+          {LOCALES.map((l) => (
+            <DropdownMenuRadioItem key={l} value={l} lang={l}>
+              {t('lang.' + l)}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={flipTheme}>
+          <span className="contents dark:hidden">
+            <Moon /> {t('theme.to_dark')}
+          </span>
+          <span className="hidden dark:contents">
+            <Sun /> {t('theme.to_light')}
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={logout}>
+          <LogOut /> {t('nav.logout')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -123,6 +186,19 @@ const meta = () => document.querySelector<HTMLMetaElement>('meta[name="color-sch
 
 /** Two states: follow the system, or pin the opposite of what it shows. Flipping back to what
  * the system shows forgets the pin. The pin is set before the first paint (index.html). */
+function flipTheme() {
+  const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  const shown = meta().content === 'light dark' ? system : meta().content
+  const target = shown === 'dark' ? 'light' : 'dark'
+  meta().content = target === system ? 'light dark' : target
+  try {
+    if (target === system) localStorage.removeItem(SCHEME)
+    else localStorage.setItem(SCHEME, target)
+  } catch {
+    // site data blocked: the theme still applies to this page
+  }
+}
+
 function ThemeToggle() {
   const { t } = useTr()
   useEffect(() => {
@@ -132,20 +208,8 @@ function ThemeToggle() {
     addEventListener('storage', sync)
     return () => removeEventListener('storage', sync)
   }, [])
-  const flip = () => {
-    const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-    const shown = meta().content === 'light dark' ? system : meta().content
-    const target = shown === 'dark' ? 'light' : 'dark'
-    meta().content = target === system ? 'light dark' : target
-    try {
-      if (target === system) localStorage.removeItem(SCHEME)
-      else localStorage.setItem(SCHEME, target)
-    } catch {
-      // site data blocked: the theme still applies to this page
-    }
-  }
   return (
-    <Button type="button" variant="outline" size="icon" onClick={flip}>
+    <Button type="button" variant="outline" size="icon" onClick={flipTheme}>
       <span className="dark:hidden">
         <Moon />
         <span className="sr-only">{t('theme.to_dark')}</span>

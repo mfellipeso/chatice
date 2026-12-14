@@ -131,15 +131,6 @@ a[data-slot] { color: inherit; text-decoration: none; }
   mask: var(--logo) center / contain no-repeat;
 }
 
-.crumb {
-  padding-left: 1.75rem;
-  border-left: 1px solid var(--line);
-  color: var(--dim);
-  font-size: 11px;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-}
-
 .links { display: flex; align-items: center; gap: 1.4rem; margin-left: auto; }
 .links a, .linkish {
   color: var(--ink);
@@ -152,7 +143,7 @@ a[data-slot] { color: inherit; text-decoration: none; }
 .linkish { cursor: pointer; }
 
 .controls { display: flex; align-items: center; gap: 1.1rem; }
-.links:empty + .controls, .crumb + .controls { margin-left: auto; }
+.links:empty + .controls { margin-left: auto; }
 
 .lang { display: flex; align-items: center; gap: 0.45rem; color: var(--line-strong); font-size: 12px; }
 .lang a {
@@ -408,7 +399,6 @@ svg.lucide { width: 1rem; height: 1rem; flex: none; stroke-width: 1.8; }
   .pane-toolbar { flex-wrap: wrap; height: auto; row-gap: 0.5rem; }
   .toolbar-search.open { flex: 1 1 100%; }
   .filter-row [data-slot="toggle-group"] { flex-wrap: wrap; }
-  .crumb { display: none; }
   /* the nav gets its own row and scrolls sideways instead of widening the page */
   .links { order: 3; flex-basis: 100%; margin-left: 0; gap: 1.1rem; overflow-x: auto; scrollbar-width: none; padding: 0.35rem 0; }
   .controls { margin-left: auto; }
