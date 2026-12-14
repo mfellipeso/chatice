@@ -10,10 +10,11 @@ export function Balance() {
   const tr = useTr()
   const { t, money } = tr
   useTitle(t('balance.title'))
-  const month = useFilters().month ?? thisMonth()
+  const f = useFilters()
+  const month = f.month ?? thisMonth()
   const balance = useSuspenseQuery(view<Balance>('balance', month)).data
-  const incomes = useSuspenseQuery(list('income_sources', { month })).data.data
-  const deposits = useSuspenseQuery(list('deposits', { month })).data.data
+  const incomes = useSuspenseQuery(list('income_sources', { month, search: f.q, person: f.person })).data.data
+  const deposits = useSuspenseQuery(list('deposits', { month, search: f.q, person: f.person })).data.data
   const people = useSuspenseQuery({ queryKey: ['people'], queryFn: () => api<string[]>('/people') }).data
   const me = useQuery(sessionQuery).data?.user?.display_name ?? ''
   const newIncome = useDrafts()
@@ -66,7 +67,7 @@ export function Balance() {
           <h2 className="pane-title" id="incomes-title">
             {t('balance.incomes')} <span className="dim">{incomes.length}</span>
           </h2>
-          <Toolbar month={month} onNew={newIncome.addTop} />
+          <Toolbar month={month} search people onNew={newIncome.addTop} />
           <Rows
             resource="income_sources"
             rows={incomes}
@@ -84,7 +85,7 @@ export function Balance() {
           <h2 className="pane-title" id="deposits-title">
             {t('balance.deposits')} · {tr.month(month)} <span className="dim">{deposits.length}</span>
           </h2>
-          <Toolbar onNew={newDeposit.addTop} />
+          <Toolbar search people onNew={newDeposit.addTop} />
           <Rows
             resource="deposits"
             rows={deposits}

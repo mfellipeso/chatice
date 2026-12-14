@@ -88,7 +88,7 @@ var Transactions = Resource{
 		"card_id":  "card_id",
 		"paid":     "(paid_at IS NOT NULL)",
 	},
-	DefaultSort: "-date",
+	DefaultSort: "-date,-id",
 	Scope:       "1 = 1",
 	Fixed:       map[string]string{"kind": "'expense'"},
 }
@@ -106,7 +106,7 @@ var Expenses = Resource{
 	},
 	Search:      []string{"description", "category", "person"},
 	Filters:     map[string]string{"month": "substr(date, 1, 7)", "person": "person", "category": "category"},
-	DefaultSort: "-date",
+	DefaultSort: "-date,-id",
 	Scope:       Spend,
 	Fixed:       map[string]string{"kind": "'expense'"},
 }
@@ -126,7 +126,7 @@ var ShoppingLists = Resource{
 	Search:  []string{"name"},
 	Filters: map[string]string{"id": "id", "done": "done", "month": "substr(date, 1, 7)"},
 	// Open lists first, newest first.
-	DefaultSort: "done,-date",
+	DefaultSort: "done,-date,-id",
 	Scope:       "1 = 1",
 }
 
@@ -185,8 +185,8 @@ var CardCharges = Resource{
 		{"created_at", "created_at", Text, false},
 	},
 	Search:      []string{"description"},
-	Filters:     map[string]string{"card_id": "card_id", "month": "substr(date, 1, 7)"},
-	DefaultSort: "-date",
+	Filters:     map[string]string{"card_id": "card_id", "month": "substr(date, 1, 7)", "category": "category"},
+	DefaultSort: "-date,-id",
 	Scope:       "card_id IS NOT NULL",
 	Fixed:       map[string]string{"kind": "'expense'", "method": "'card'"},
 }
@@ -220,7 +220,7 @@ var Deposits = Resource{
 	},
 	Search:      []string{"description", "person"},
 	Filters:     map[string]string{"month": "substr(date, 1, 7)", "person": "person"},
-	DefaultSort: "-date",
+	DefaultSort: "-date,-id",
 	Scope:       "kind = 'income' AND recurrence_id IS NULL",
 	Fixed:       map[string]string{"kind": "'income'"},
 }
@@ -237,7 +237,7 @@ var Bills = Resource{
 		{"created_at", "created_at", Text, false},
 	},
 	Search:  []string{"description"},
-	Filters: map[string]string{"paid": "(paid_at IS NOT NULL)", "month": "substr(due_date, 1, 7)"},
+	Filters: map[string]string{"paid": "(paid_at IS NOT NULL)", "month": "substr(due_date, 1, 7)", "category": "category"},
 	// Unpaid first, soonest due first.
 	DefaultSort: "paid,due_date",
 	Scope:       Bill,

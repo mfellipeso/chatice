@@ -84,7 +84,7 @@ export function Card() {
   const f = useFilters()
   const navigate = useNavigate()
   const card = useSuspenseQuery(list('cards', { id })).data.data[0]
-  const charges = useSuspenseQuery(list('card_charges', { card_id: id, month: f.month, search: f.q })).data.data
+  const charges = useSuspenseQuery(list('card_charges', { card_id: id, month: f.month, search: f.q, category: f.category })).data.data
   const drafts = useDrafts()
   useTitle(card?.name)
   if (!card) return <p className="dim empty">└ 404</p>
@@ -131,7 +131,7 @@ export function Card() {
           <h2 className="pane-title" id="charges-title">
             {t('cards.charges')} <span className="dim">{charges.length}</span>
           </h2>
-          <Toolbar month="" search onNew={drafts.addTop} />
+          <Toolbar month="" search categories onNew={drafts.addTop} />
           <Rows
             resource="card_charges"
             rows={charges}

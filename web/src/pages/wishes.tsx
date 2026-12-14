@@ -13,13 +13,14 @@ import {
   AlertDialogTitle,
 } from '../components/ui/alert-dialog'
 import { useTitle, useTr } from '../i18n'
-import { Check, Crumbs, Field, OpenButton, Rows, sum, Toolbar, Totals, useDrafts, type Col } from '../ui'
+import { Check, Crumbs, Field, OpenButton, Rows, sum, Toolbar, Totals, useDrafts, useFilters, type Col } from '../ui'
 
 /** Things someone wants to buy. */
 export function Wishes() {
   const { t, money } = useTr()
   useTitle(t('wishes.title'))
-  const wishes = useSuspenseQuery(list('wishes')).data.data
+  const f = useFilters()
+  const wishes = useSuspenseQuery(list('wishes', { search: f.q })).data.data
   const drafts = useDrafts()
   // The link about to open, asked first: it leaves the app.
   const [leaving, setLeaving] = useState<string>()
@@ -64,7 +65,7 @@ export function Wishes() {
           <h2 className="pane-title" id="wishes-title">
             {t('wishes.all')} <span className="dim">{wishes.length}</span>
           </h2>
-          <Toolbar onNew={drafts.addTop} />
+          <Toolbar search onNew={drafts.addTop} />
           <Rows
             resource="wishes"
             rows={wishes}

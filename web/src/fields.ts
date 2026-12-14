@@ -15,6 +15,15 @@ export function kindOf(field: string): Kind {
   return 'text'
 }
 
+/** Money as it is typed: the digits are cents, so "1234" reads "12,34" (BR) or "12.34" (en).
+ * Blank when there are no digits. */
+export function maskMoney(text: string, locale: string): string {
+  const digits = text.replace(/\D/g, '').replace(/^0+/, '')
+  if (!/\d/.test(text)) return ''
+  const cents = Number(digits || '0')
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100)
+}
+
 export function amount(text: string): number | undefined {
   let s = text.trim().replace(/^R\$/, '').trim()
   if (/^[^.,]*\.\d{3}$/.test(s)) {
@@ -37,10 +46,30 @@ export function day(text: string): string | undefined {
 }
 
 /** The page's filters, kept in the URL. */
-export type Filters = { month?: string; q?: string; status?: string }
+export type Filters = { month?: string; q?: string; status?: string; category?: string; person?: string }
 
 const text = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : String(v))
-export const filters = (s: Record<string, unknown>): Filters => ({ month: text(s.month), q: text(s.q), status: text(s.status) })
+export const filters = (s: Record<string, unknown>): Filters => ({
+  month: text(s.month),
+  q: text(s.q),
+  status: text(s.status),
+  category: text(s.category),
+  person: text(s.person),
+})
+
+/** The values of a filter that takes several, kept comma-separated ("food,home"). */
+export const picked = (v?: string): string[] =>
+  (v ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+/** The filter with value added, or removed when it was there; undefined when none is left. */
+export function toggle(v: string | undefined, value: string): string | undefined {
+  const now = picked(v)
+  const next = now.includes(value) ? now.filter((x) => x !== value) : [...now, value]
+  return next.length ? next.join(',') : undefined
+}
 
 /** "2026-12-05" as that day at local midnight (calendars work in local time). */
 export function localDate(iso?: string | null): Date | undefined {

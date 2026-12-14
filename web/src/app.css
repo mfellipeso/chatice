@@ -325,17 +325,28 @@ a.stat:hover { background: var(--hover); }
 .rows tr.skipped { opacity: 0.55; }
 /* fixed slots so editar / ignorar / excluir line up as columns on every row */
 .row-actions { width: 1%; text-align: right; }
+/* Not saved yet: tinted until its check button (or Enter) creates it. */
+.rows tr.draft > td { background: color-mix(in srgb, var(--brand) 7%, transparent); }
+.rows tbody tr.draft .row-actions { opacity: 1; }
 .rows tbody tr .row-actions { opacity: 0.6; }
 .rows tbody tr:hover .row-actions, .rows tbody tr:focus-within .row-actions { opacity: 1; }
 .list-actions { display: flex; align-items: center; gap: 1.25rem; margin-top: 1.25rem; }
 .small-link { color: var(--dim); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; text-decoration: none; }
 .small-link:hover { color: var(--brand); }
-/* inline-editable cells */
-.cell { position: relative; display: inline-block; min-width: 3ch; min-height: 1.4em; padding: 0.1rem 0.3rem; margin: -0.1rem -0.3rem; border-radius: 3px; cursor: text; outline: 0; }
-.cell:hover, :is(td, th):hover .cell:not(:has(textarea)) { background: var(--hover); }
+/* inline-editable cells: each fills its table cell as a shadcn input, the same box whether it is
+   being edited or not, so clicking moves nothing. Its border shows on hover; editing adds the ring. */
+.cell {
+  position: relative; display: block; box-sizing: border-box; width: 100%; min-width: 3ch; min-height: 2.25rem;
+  padding: 0.4rem 0.75rem; cursor: text; outline: 0;
+  border: 1px solid transparent; border-radius: calc(var(--radius) - 2px);
+  transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+}
+:is(td, th):hover .cell:not(:has(textarea)) {
+  border-color: var(--input); background: color-mix(in srgb, var(--input) 12%, transparent); box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
 /* the whole table cell edits its value (ui.tsx editCell) */
 :is(td, th):has(.cell) { cursor: text; }
-.cell:focus-visible { box-shadow: 0 0 0 1px var(--brand); }
+.cell:focus-visible, .cell:has(textarea), .cell[data-state="open"] { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent); background: var(--raised); }
 .cell:empty::before { content: attr(data-placeholder); color: var(--dim); opacity: 0.6; }
 /* Editing: the text stays (hidden, following what is typed) and the field lies exactly over it,
    so nothing moves. Spaces are kept; wrapping follows the place (none in a table row). */
@@ -344,9 +355,11 @@ a.stat:hover { background: var(--hover); }
   position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; margin: 0; padding: inherit;
   font: inherit; font-variant-numeric: inherit; letter-spacing: inherit; word-spacing: inherit; text-transform: inherit; text-align: inherit; color: inherit;
   white-space: inherit; white-space-collapse: preserve; overflow: hidden; resize: none;
-  border: 0; border-radius: inherit; outline: 0; box-shadow: 0 0 0 1px var(--brand); background: var(--raised);
+  border: 0; border-radius: inherit; outline: 0; background: transparent;
 }
-.cell.invalid { box-shadow: 0 0 0 1px var(--bad); }
+.cell.invalid { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 25%, transparent); }
+/* in a date or name cell the field shares the row with a button */
+:is(.date-cell, .name-cell) .cell { flex: 1; width: auto; }
 .cell.invalid[data-error]::after { content: attr(data-error); display: block; margin-top: 0.2rem; color: var(--bad); font-size: 12px; white-space: normal; }
 td:has(> .cell[data-field="item"]) { width: 45%; }
 svg.lucide { width: 1rem; height: 1rem; flex: none; stroke-width: 1.8; }
@@ -415,7 +428,7 @@ svg.lucide { width: 1rem; height: 1rem; flex: none; stroke-width: 1.8; }
 .name-cell .open-btn { margin-left: auto; }
 tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity: 1; }
 /* a date cell's calendar button, shown like "open" */
-.date-cell { display: inline-flex; align-items: center; gap: 0.25rem; }
+.date-cell { display: flex; align-items: center; gap: 0.25rem; }
 .date-pick { opacity: 0; }
 :is(tr, .date-cell):hover .date-pick, tr:focus-within .date-pick, .date-pick:focus-visible, .date-pick[data-state="open"] { opacity: 1; }
 @media (hover: none) { .open-btn, .date-pick { opacity: 1; } }

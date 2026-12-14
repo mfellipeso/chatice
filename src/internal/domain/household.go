@@ -29,15 +29,15 @@ type ListQuery struct {
 	PerPage  *int64  `json:"per_page,omitempty" jsonschema:"Page size, 1..=100. Default 20."`
 	Sort     *string `json:"sort,omitempty" jsonschema:"Comma-separated fields to sort by; prefix with '-' for descending, e.g. \"-status,item\"."`
 	Month    *string `json:"month,omitempty" jsonschema:"Filter by month, format YYYY-MM."`
-	Person   *string `json:"person,omitempty" jsonschema:"Filter by person."`
-	Category *string `json:"category,omitempty" jsonschema:"Filter by category (expenses)."`
+	Person   *string `json:"person,omitempty" jsonschema:"Filter by person; several comma-separated."`
+	Category *string `json:"category,omitempty" jsonschema:"Filter by category; several comma-separated, e.g. \"food,home\"."`
 	Done     *bool   `json:"done,omitempty" jsonschema:"Filter by done flag (shopping lists)."`
-	Status   *string `json:"status,omitempty" jsonschema:"Filter by item status: pending, bought or ignored (shopping items)."`
+	Status   *string `json:"status,omitempty" jsonschema:"Filter by item status: pending, bought or ignored (shopping items); several comma-separated."`
 	ListID   *int64  `json:"list_id,omitempty" jsonschema:"Filter by shopping list id (shopping items)."`
 	ID       *int64  `json:"id,omitempty" jsonschema:"Filter by id (shopping lists, cards, pots), to read one."`
 	CardID   *int64  `json:"card_id,omitempty" jsonschema:"Filter by card id (card charges)."`
 	Paid     *bool   `json:"paid,omitempty" jsonschema:"Filter by paid flag (bills)."`
-	Type     *string `json:"type,omitempty" jsonschema:"Filter the ledger (transactions) by type: one_off, bill, fixed, card, installments, income, saving."`
+	Type     *string `json:"type,omitempty" jsonschema:"Filter the ledger (transactions) by type: one_off, bill, fixed, card, installments, income, saving; several comma-separated."`
 }
 
 type NewExpense struct {
@@ -92,6 +92,14 @@ type NewDeposit struct {
 	Date        *string  `json:"date,omitempty" jsonschema:"YYYY-MM-DD. Defaults to today."`
 }
 
+// Categories are the names in use, most used first.
+type Categories struct {
+	Data []string `json:"data"`
+}
+
+// NoInput is the input of a tool that takes none.
+type NoInput struct{}
+
 type MonthQuery struct {
 	Month *string `json:"month,omitempty" jsonschema:"YYYY-MM. Defaults to the current month."`
 }
@@ -123,8 +131,8 @@ type NewWish struct {
 }
 
 type NewTransaction struct {
-	Description *string  `json:"description,omitempty" jsonschema:"What it is, e.g. \"Pharmacy\"."`
-	Amount      *float64 `json:"amount,omitempty" jsonschema:"Amount in BRL."`
+	Description *string  `json:"description,omitempty" jsonschema:"What it is, e.g. \"Pharmacy\". Required."`
+	Amount      *float64 `json:"amount,omitempty" jsonschema:"Amount in BRL, greater than zero. Required."`
 	Date        *string  `json:"date,omitempty" jsonschema:"YYYY-MM-DD. Defaults to today."`
 	DueDate     *string  `json:"due_date,omitempty" jsonschema:"Due date YYYY-MM-DD: makes it a bill (boleto) to pay."`
 	Category    *string  `json:"category,omitempty"`

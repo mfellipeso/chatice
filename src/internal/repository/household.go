@@ -103,6 +103,26 @@ func (h *Household) AddSaving(ctx context.Context, potID, cents int64, descripti
 }
 
 // OpenList is the newest open shopping list, started when none is open.
+// Categories are the ledger's categories in use, most used first.
+func (h *Household) Categories(ctx context.Context) ([]string, error) {
+	rows, err := h.db.QueryContext(ctx, `SELECT TRIM(category) c FROM transactions
+		WHERE TRIM(COALESCE(category, '')) <> '' GROUP BY c ORDER BY COUNT(*) DESC, c`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+
+	return out, rows.Err()
+}
+
 func (h *Household) OpenList(ctx context.Context) (int64, error) {
 	var id int64
 	err := h.db.QueryRowContext(ctx, "SELECT id FROM shopping_lists WHERE done = 0 ORDER BY date DESC, id DESC LIMIT 1").Scan(&id)

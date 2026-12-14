@@ -4,7 +4,7 @@ import { cn } from 'cn'
 import { Badge } from '../components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 import { today, useTitle, useTr } from '../i18n'
-import { Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, type Col, type Ctx } from '../ui'
+import { CategoryField, Check, Crumbs, Field, Rows, sum, Toolbar, Totals, useDrafts, useFilters, type Col, type Ctx } from '../ui'
 
 const TYPES = ['one_off', 'bill', 'fixed', 'card', 'installments', 'income', 'saving']
 // One-off, bill and income entries can switch between those three types.
@@ -27,7 +27,7 @@ export function Transactions() {
   const { t, money } = tr
   useTitle(t('ledger.title'))
   const f = useFilters()
-  const rows = useSuspenseQuery(list('transactions', { month: f.month, search: f.q, type: f.status, sort: 'done,-date' })).data.data
+  const rows = useSuspenseQuery(list('transactions', { month: f.month, search: f.q, type: f.status, category: f.category, person: f.person, sort: 'done,-date,-id' })).data.data
   const drafts = useDrafts()
   const now = today()
   const incoming = (r: Row) => r.type === 'income' || (r.type === 'saving' && r.amount < 0)
@@ -66,7 +66,7 @@ export function Transactions() {
           </Badge>
         ),
     },
-    { head: t('ledger.category'), className: 'dim', cell: (r, ctx) => <Field row={r} field="category" ctx={ctx} label={t('ledger.category')} /> },
+    { head: t('ledger.category'), className: 'dim', cell: (r, ctx) => <CategoryField row={r} ctx={ctx} label={t('ledger.category')} /> },
     {
       head: t('ledger.due_date'),
       className: (r) => (r.type === 'bill' && !r.paid && r.due_date && r.due_date < now ? 'warn' : 'dim'),
@@ -98,7 +98,7 @@ export function Transactions() {
           <h2 className="pane-title" id="ledger-title">
             {t('ledger.all')} <span className="dim">{rows.length}</span>
           </h2>
-          <Toolbar month="" search chips={[{ label: 'type.all' }, ...TYPES.map((k) => ({ value: k, label: 'type.' + k }))]} onNew={drafts.addTop} />
+          <Toolbar month="" search categories people chips={[{ label: 'type.all' }, ...TYPES.map((k) => ({ value: k, label: 'type.' + k }))]} onNew={drafts.addTop} />
           <Rows
             resource="transactions"
             rows={rows}
@@ -106,7 +106,7 @@ export function Transactions() {
             rowClass={(r) => (r.type === 'bill' && r.paid ? 'done' : undefined)}
             del={(r) => ({ name: r.description })}
             drafts={drafts}
-            create={{ keys: ['description'], defaults: { type: 'one_off' } }}
+            create={{ keys: ['description', 'amount'], defaults: { type: f.status && RETYPABLE.includes(f.status) ? f.status : 'one_off' } }}
             addLabel={t('ledger.new')}
           />
           <p className="dim hint">{t('ledger.hint')}</p>

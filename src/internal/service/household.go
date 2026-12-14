@@ -108,6 +108,13 @@ func (h *Household) AddItem(ctx context.Context, item domain.NewShoppingItem) (d
 	return h.insert(ctx, &repository.ShoppingItems, item)
 }
 
+// Categories lists the categories in use, most used first, so new entries reuse them.
+func (h *Household) Categories(ctx context.Context, _ domain.NoInput) (domain.Categories, error) {
+	names, err := h.repo.Categories(ctx)
+
+	return domain.Categories{Data: names}, err
+}
+
 // Retypable are the types a ledger entry can switch between; the others come from its links.
 var Retypable = []string{"one_off", "bill", "income"}
 
@@ -121,6 +128,12 @@ func checkType(t string) error {
 
 // CreateTransaction records a ledger entry; a type other than one_off is applied as a retype.
 func (h *Household) CreateTransaction(ctx context.Context, t domain.NewTransaction) (domain.Row, error) {
+	if t.Description == nil || strings.TrimSpace(*t.Description) == "" {
+		return nil, errors.New("description is required")
+	}
+	if err := positive(t.Amount); err != nil {
+		return nil, err
+	}
 	kind := t.Type
 	t.Type = nil
 	if kind != nil && *kind != "one_off" {

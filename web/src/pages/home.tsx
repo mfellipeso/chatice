@@ -140,13 +140,14 @@ export function Home() {
           <h2 className="pane-title" id="flow-title">
             {t('home.flow')}
           </h2>
-          <ChartContainer config={flowConfig} className="aspect-auto h-7 w-full overflow-hidden rounded-sm" role="img" aria-label={t('home.flow')}>
+          <ChartContainer config={flowConfig} className="aspect-auto h-7 w-full" role="img" aria-label={t('home.flow')}>
             <BarChart data={[Object.fromEntries(flow.map((s) => [s.id, s.value]))]} layout="vertical" margin={{ top: 0, right: 0, bottom: 0, left: 0 }} barCategoryGap={0}>
               <XAxis type="number" hide domain={[0, base]} />
               <YAxis type="category" hide />
-              <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel formatter={moneyRow(flowConfig)} />} />
-              {flow.map((s) => (
-                <Bar key={s.id} dataKey={s.id} stackId="flow" fill={'var(--color-' + s.id + ')'} />
+              {/* One bar, one row: shared would list every slice (and the first one only fits). */}
+              <ChartTooltip shared={false} cursor={false} content={<ChartTooltipContent hideLabel formatter={moneyRow(flowConfig)} />} />
+              {flow.map((s, i) => (
+                <Bar key={s.id} dataKey={s.id} stackId="flow" fill={'var(--color-' + s.id + ')'} radius={[i === 0 ? 2 : 0, i === flow.length - 1 ? 2 : 0, i === flow.length - 1 ? 2 : 0, i === 0 ? 2 : 0]} />
               ))}
             </BarChart>
           </ChartContainer>

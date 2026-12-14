@@ -19,9 +19,10 @@ import (
 const Guide = `Chatice manages a couple's household finances: expenses, shopping lists, monthly incomes, how shared bills split in proportion to income, and the piggy bank (cofrinho).
 
 Reading data:
-- expenses_list, shopping_lists_list, shopping_items_list, cards_list, card_charges_list, income_sources_list, deposits_list, bills_list, fixed_bills_list, wishes_list, transactions_list and pots_list share one query model: search (text), fields (comma-separated), page, per_page (max 100), sort (prefix '-' for descending) plus filters (month YYYY-MM, person, category; done and id for lists; list_id and status for items). Responses are {data, page, per_page, total}.
+- expenses_list, shopping_lists_list, shopping_items_list, cards_list, card_charges_list, income_sources_list, deposits_list, bills_list, fixed_bills_list, wishes_list, transactions_list and pots_list share one query model: search (text), fields (comma-separated), page, per_page (max 100), sort (prefix '-' for descending) plus filters (month YYYY-MM, person, category; done and id for lists; list_id and status for items). Text filters take several values comma-separated (category=food,home means either). Responses are {data, page, per_page, total}.
 - Shopping is two tables: shopping lists (date, optional name, done, with items/bought counts and the bought total) and the items of each list (item, qty, status pending/bought/ignored, price). What is missing at home = shopping_items_list with status=pending.
 - transactions_list is the whole ledger: every expense, bill, card purchase, paid fixed bill, one-off income and piggy-bank move, each with a type (one_off, bill, fixed, card, installments, income, saving); filter with type=... and month. expenses, bills, deposits and card_charges are views of it for creating and fixing entries; transactions_create / transactions_update / transactions_delete work on any entry.
+- categories_list gives the categories already in use, most used first: reuse one of them instead of inventing a near-duplicate.
 - report gives a month's totals by category and the income-proportional split of shared expenses (should_pay, paid, balance per person).
 
 Changing data:
@@ -163,6 +164,7 @@ func NewTools(h *Household) *Tools {
 		spec("pots_update", "Change a piggy bank by id.", change(h, &repository.Pots)),
 		spec("pots_delete", "Delete a piggy bank and its moves.", remove(h, &repository.Pots)),
 		spec("pots_move", "Put money in a piggy bank (positive amount) or take it out (negative).", h.MovePot),
+		spec("categories_list", "List the categories in use, most used first.", h.Categories),
 		spec("report", "Monthly report: totals by category and person, and how shared expenses split by income.", h.Report),
 	}}
 }

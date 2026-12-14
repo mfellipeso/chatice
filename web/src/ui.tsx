@@ -1,9 +1,11 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { Calendar as CalendarIcon, CalendarDays, ChevronLeft, ChevronRight, ListFilter, Plus, Search, Trash2 } from 'lucide-react'
+import { Calendar as CalendarIcon, CalendarDays, Check as CheckIcon, ChevronLeft, ChevronRight, ListFilter, Plus, Search, Trash2 } from 'lucide-react'
 import { enUS, ptBR } from 'react-day-picker/locale'
 import { Fragment, useDeferredValue, useRef, useState, type ReactNode } from 'react'
-import { act, glide, patchRows, write, type Row } from './api'
+import { useQuery } from '@tanstack/react-query'
+import { act, api, glide, list, patchRows, write, type Row } from './api'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from './components/ui/command'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from './components/ui/breadcrumb'
 import {
   AlertDialog,
@@ -22,7 +24,8 @@ import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group'
-import { kindOf, localDate, parseField, filters, type Filters } from './fields'
+import { draftBody, missing, type Create } from './drafts'
+import { kindOf, localDate, maskMoney, parseField, filters, picked, toggle, type Filters } from './fields'
 import { thisMonth, today, useTr } from './i18n'
 
 /** "None" or "all" in a Radix Select or ToggleGroup, whose items cannot have an empty value. */
@@ -40,17 +43,15 @@ function Cell(props: {
   onSave: (text: string) => unknown
 }) {
   const { shown, raw = shown, label, placeholder, className, field, onSave } = props
+  const { locale } = useTr()
+  // Money is formatted as it is typed (the digits are cents).
+  const money = field !== undefined && kindOf(field) === 'money'
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
-  // While editing, the cell keeps at least the width it had, so its column does not jump.
-  const [width, setWidth] = useState<number>()
   // What is being typed: drawn (hidden) in the cell so it keeps its size and the text its place.
   const [draft, setDraft] = useState('')
-  const start = (el: HTMLElement) => {
-    if (!editing) {
-      setWidth(el.getBoundingClientRect().width)
-      setDraft(raw)
-    }
+  const start = () => {
+    if (!editing) setDraft(raw)
     setEditing(true)
   }
   const cancel = useRef(false)
@@ -75,9 +76,8 @@ function Cell(props: {
       tabIndex={editing ? -1 : 0}
       role={editing ? undefined : 'textbox'}
       aria-label={editing ? undefined : label}
-      style={editing && width ? { minWidth: width } : undefined}
-      onFocus={(e) => start(e.currentTarget)}
-      onClick={(e) => start(e.currentTarget)}
+      onFocus={start}
+      onClick={start}
     >
       {editing ? (
         <>
@@ -93,7 +93,11 @@ function Cell(props: {
             aria-label={label}
             aria-invalid={error ? true : undefined}
             placeholder={placeholder}
-            onChange={(e) => setDraft(e.currentTarget.value.replace(/\n/g, ' '))}
+            inputMode={money ? 'numeric' : undefined}
+            onChange={(e) => {
+              const text = e.currentTarget.value.replace(/\n/g, ' ')
+              setDraft(money ? maskMoney(text, locale) : text)
+            }}
             onBlur={(e) => done(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -114,8 +118,8 @@ function Cell(props: {
   )
 }
 
-/** What a table cell can do with its row: save fields (a draft row keeps them until its key
- * fields are filled, then it is created). */
+/** What a table cell can do with its row: save fields (a draft row keeps them until it is
+ * saved with its button or Enter). */
 export type Ctx = {
   /** Saves fields: shown at once, then sent (by PATCH, or by request when given). */
   save: (patch: Row, request?: { method: string; path: string; body?: unknown }) => Promise<unknown>
@@ -318,10 +322,75 @@ export function Delete({ label, onDelete, name, detail, ask = true }: { label: s
   )
 }
 
+/** A category cell: pick one already in use (most used first) or type a new one. */
+export function CategoryField({ row, ctx, label }: { row: Row; ctx: Ctx; label: string }) {
+  const { t } = useTr()
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const used = (useQuery({ ...list('categories'), enabled: open }).data?.data ?? []) as unknown as string[]
+  const value: string = row.category ?? ''
+  const typed = search.trim()
+  const isNew = typed !== '' && !used.some((c) => c.toLowerCase() === typed.toLowerCase())
+  const pick = (v: string | null) => {
+    setOpen(false)
+    setSearch('')
+    if ((v ?? '') !== value) act(ctx.save({ category: v }))
+  }
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setSearch('')
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button type="button" className="cell text-left" data-field="category" data-placeholder="—" aria-label={label}>
+          {value}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-60 p-0" align="start">
+        <Command>
+          <CommandInput placeholder={t('category.search')} value={search} onValueChange={setSearch} />
+          <CommandList>
+            {!isNew && <CommandEmpty>{t('category.empty')}</CommandEmpty>}
+            <CommandGroup>
+              {used.map((c) => (
+                <CommandItem key={c} value={c} onSelect={() => pick(c)}>
+                  <CheckIcon className={c === value ? 'opacity-100' : 'opacity-0'} />
+                  {c}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+            {isNew && (
+              <CommandGroup forceMount>
+                <CommandItem forceMount value={'\u0000new'} onSelect={() => pick(typed)}>
+                  <Plus />
+                  {t('category.create').replace('{name}', typed)}
+                </CommandItem>
+              </CommandGroup>
+            )}
+            {value && !typed && (
+              <>
+                <CommandSeparator />
+                <CommandGroup>
+                  <CommandItem value={'\u0000clear'} onSelect={() => pick(null)}>
+                    {t('category.clear')}
+                  </CommandItem>
+                </CommandGroup>
+              </>
+            )}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 /** The "open" button of a name cell, shown on row hover. */
 export function OpenButton(props: React.ComponentProps<typeof Button>) {
   return (
-    <Button asChild variant="outline" size="xs" className="open-btn" {...props} />
+    <Button asChild variant="outline" className="open-btn" {...props} />
   )
 }
 export function Crumbs({ parent, current }: { parent?: ReactNode; current: string }) {
@@ -366,14 +435,19 @@ function useSetFilters() {
 
 type Chip = { value?: string; label: string }
 
-/** The pane toolbar: month picker, expanding search, filter chips, "New". */
-export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[]; onNew?: () => void }) {
+/** The pane toolbar: month picker, expanding search, filters (chips, category, person), "New".
+ * Every filter lives in the URL and goes to the API: the database does the filtering. */
+export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[]; categories?: boolean; people?: boolean; onNew?: () => void }) {
   const tr = useTr()
   const { t } = tr
   const f = useSearch({ strict: false }) as Filters // not deferred: the controls answer at once
   const set = useSetFilters()
   const [searching, setSearching] = useState(!!f.q)
-  const [filtering, setFiltering] = useState(!!f.status)
+  const active = !!(f.status || f.category || f.person)
+  const [filtering, setFiltering] = useState(active)
+  const hasFilters = !!(props.chips || props.categories || props.people)
+  const categories = (useQuery({ ...list('categories'), enabled: !!props.categories && filtering }).data?.data ?? []) as unknown as string[]
+  const people = useQuery({ queryKey: ['people'], queryFn: () => api<string[]>('/people'), enabled: !!props.people && filtering }).data ?? []
   return (
     <>
       <div className="pane-toolbar">
@@ -393,12 +467,12 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
             <input type="search" name="q" defaultValue={f.q} placeholder={t('ui.search_placeholder')} aria-label={t('ui.search')} autoComplete="off" enterKeyHint="search" />
           </form>
         )}
-        {props.chips && (
+        {hasFilters && (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className={cn('text-muted-foreground aria-expanded:text-brand', f.status && 'text-brand')}
+            className={cn('text-muted-foreground aria-expanded:text-brand', active && 'text-brand')}
             aria-controls="filters"
             aria-expanded={filtering}
             aria-label={t('ui.filters')}
@@ -414,15 +488,24 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
           </Button>
         )}
       </div>
-      {props.chips && (
+      {hasFilters && (
         <div className="filter-row" id="filters" hidden={!filtering}>
+          {props.categories && (
+            <MultiFilter label={t('ledger.category')} value={f.category} options={categories} onChange={(category) => set({ category })} />
+          )}
+          {props.people && <MultiFilter label={t('balance.person')} value={f.person} options={people} onChange={(person) => set({ person })} />}
+          {props.chips && (
           <ToggleGroup
-            type="single"
+            type="multiple"
             variant="outline"
             size="sm"
             aria-label={t('ui.filters')}
-            value={f.status ?? EMPTY}
-            onValueChange={(v) => set({ status: v && v !== EMPTY ? v : undefined })}
+            value={f.status ? picked(f.status) : [EMPTY]}
+            onValueChange={(v) => {
+              // "all" (EMPTY) clears the others; picking another leaves "all"
+              const next = v.includes(EMPTY) && !picked(f.status).length ? v.filter((x) => x !== EMPTY) : v.includes(EMPTY) ? [] : v
+              set({ status: next.length ? next.join(',') : undefined })
+            }}
           >
             {props.chips.map((c) => (
               <ToggleGroupItem key={c.label} value={c.value ?? EMPTY}>
@@ -430,9 +513,58 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+          )}
         </div>
       )}
     </>
+  )
+}
+
+/** A filter of several values picked from a list (none picked: all), searchable. */
+function MultiFilter(props: { label: string; value?: string; options: string[]; onChange: (v?: string) => void }) {
+  const { t } = useTr()
+  const { label, value, options, onChange } = props
+  const chosen = picked(value)
+  // values no longer in the list still show, so they can be unpicked
+  const all = [...options, ...chosen.filter((c) => !options.includes(c))]
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className={cn('font-normal', chosen.length && 'text-brand')}>
+          <ListFilter />
+          {label}
+          {chosen.length > 0 && <span className="rounded-sm bg-accent px-1 text-xs tabular-nums">{chosen.length === 1 ? chosen[0] : chosen.length}</span>}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-60 p-0" align="start">
+        <Command>
+          <CommandInput placeholder={t('ui.search_placeholder')} />
+          <CommandList>
+            <CommandEmpty>{t('filter.none')}</CommandEmpty>
+            <CommandGroup>
+              {all.map((o) => (
+                <CommandItem key={o} value={o} onSelect={() => onChange(toggle(value, o))}>
+                  <span className={cn('flex size-4 items-center justify-center rounded-[4px] border', chosen.includes(o) ? 'border-primary bg-primary text-primary-foreground' : 'border-input')}>
+                    {chosen.includes(o) && <CheckIcon className="size-3 text-current" />}
+                  </span>
+                  {o}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+            {chosen.length > 0 && (
+              <>
+                <CommandSeparator />
+                <CommandGroup>
+                  <CommandItem value={'\u0000clear'} onSelect={() => onChange(undefined)} className="justify-center">
+                    {t('filter.clear')}
+                  </CommandItem>
+                </CommandGroup>
+              </>
+            )}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -449,17 +581,32 @@ type Draft = { id: number; values: Row; top: boolean }
 // The draft just added, whose first cell gets the focus.
 let fresh = 0
 
-/** Rows being added: shown at the end of a table until created. */
+/** Rows being added: shown at the end of a table until saved. */
 export function useDrafts() {
   const [list, setList] = useState<Draft[]>([])
+  // The values as typed, read when a draft is saved right after a cell (Enter), before a render.
+  const latest = useRef(new Map<number, Row>())
+  // Drafts being created, so a second Enter or click does not create them twice.
+  const saving = useRef(new Set<number>())
   return {
     list,
+    /** False when the draft is already being created; else marks it so until released. */
+    claim: (id: number) => !saving.current.has(id) && !!saving.current.add(id),
+    release: (id: number) => saving.current.delete(id),
+    values: (id: number) => latest.current.get(id) ?? {},
     /** A row at the end (the table's foot button). */
     add: () => setList((l) => [...l, { id: (fresh = Date.now()), values: {}, top: false }]),
     /** A row at the top (the toolbar's "New"). */
     addTop: () => setList((l) => [{ id: (fresh = Date.now()), values: {}, top: true }, ...l]),
-    drop: (id: number) => setList((l) => l.filter((d) => d.id !== id)),
-    patch: (id: number, values: Row) => setList((l) => l.map((d) => (d.id === id ? { ...d, values } : d))),
+    drop: (id: number) => {
+      latest.current.delete(id)
+      setList((l) => l.filter((d) => d.id !== id))
+    },
+    patch: (id: number, fields: Row) => {
+      const values = { ...latest.current.get(id), ...fields }
+      latest.current.set(id, values)
+      setList((l) => l.map((d) => (d.id === id ? { ...d, values } : d)))
+    },
   }
 }
 
@@ -477,7 +624,8 @@ export type Col = {
 }
 
 /** A table of a resource's rows with editable cells, a trash button per row (when del says
- * what a row is called) and draft rows, created once their key fields are filled. */
+ * what a row is called) and draft rows, created when saved (their check button, or Enter in a
+ * cell) once their key fields are filled. */
 export function Rows(props: {
   resource: string
   rows: Row[]
@@ -485,8 +633,7 @@ export function Rows(props: {
   rowClass?: (r: Row) => string | undefined
   del?: (r: Row) => { name: string; detail?: string }
   drafts?: Drafts
-  /** New rows: fields they need before they are created, fixed and default values. */
-  create?: { keys: string[]; extra?: Row; defaults?: Row }
+  create?: Create
   addLabel?: string
 }) {
   const { t } = useTr()
@@ -500,16 +647,24 @@ export function Rows(props: {
   })
   const draftCtx = (d: Draft): Ctx => ({
     draft: true,
-    save: async (patch) => {
-      const values = { ...d.values, ...patch }
-      drafts!.patch(d.id, values)
-      const all = { ...create?.defaults, ...values, ...create?.extra }
-      if ((create?.keys ?? []).every((k) => all[k] !== undefined && all[k] !== null && all[k] !== '')) {
-        await write('POST', '/' + resource, Object.fromEntries(Object.entries(all).filter(([, v]) => v !== null)))
-        drafts!.drop(d.id)
-      }
-    },
+    save: async (patch) => drafts!.patch(d.id, patch),
   })
+  /** Creates a draft, or takes the user to the key field still blank. */
+  const saveDraft = (d: Draft, row: HTMLElement | null) => {
+    const spec = create ?? { keys: [] }
+    const values = drafts!.values(d.id)
+    const body = draftBody(spec, values)
+    if (!body) {
+      row?.querySelector<HTMLElement>('.cell[data-field="' + missing(spec, values) + '"]')?.focus()
+      return
+    }
+    if (!drafts!.claim(d.id)) return
+    act(
+      write('POST', '/' + resource, body)
+        .then(() => drafts!.drop(d.id))
+        .finally(() => drafts!.release(d.id)),
+    )
+  }
   const tds = (r: Row, ctx: Ctx) =>
     cols.map((c, i) => {
       const className = cn(c.num && 'num', typeof c.className === 'function' ? c.className(r) : c.className) || undefined
@@ -529,6 +684,14 @@ export function Rows(props: {
       .map((d) => (
         <TableRow
           key={'draft' + d.id}
+          className="draft"
+          onKeyDown={(e) => {
+            // Enter in a cell saves the cell (its own handler), then the draft when it is ready.
+            if (e.key === 'Enter' && (e.target as Element).tagName === 'TEXTAREA') {
+              const row = e.currentTarget
+              queueMicrotask(() => saveDraft(d, row))
+            }
+          }}
           ref={(el) => {
             if (el && d.id === fresh) {
               fresh = 0
@@ -541,7 +704,20 @@ export function Rows(props: {
           {tds({ ...create?.defaults, ...d.values }, draftCtx(d))}
           {props.del && (
             <TableCell className="row-actions">
-              <Delete label={t('ui.delete')} ask={false} onDelete={() => drafts.drop(d.id)} />
+              <span className="inline-flex">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-ok"
+                  aria-label={t('ui.save')}
+                  title={t('ui.save') + ' (Enter)'}
+                  onClick={(e) => saveDraft(d, e.currentTarget.closest('tr'))}
+                >
+                  <CheckIcon />
+                </Button>
+                <Delete label={t('ui.discard')} ask={false} onDelete={() => drafts.drop(d.id)} />
+              </span>
             </TableCell>
           )}
         </TableRow>

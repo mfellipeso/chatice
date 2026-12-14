@@ -457,6 +457,91 @@ func TestTransactionsCreateTakesAType(t *testing.T) {
 	k.fails("transactions_create", obj{"amount": 1, "type": "saving"})
 }
 
+func TestLedgerEntriesNeedADescriptionAndAnAmount(t *testing.T) {
+	k := newKit(t)
+	k.fails("transactions_create", obj{"description": "x"})
+	k.fails("transactions_create", obj{"amount": 5})
+	k.fails("transactions_create", obj{"description": "  ", "amount": 5})
+	k.fails("transactions_create", obj{"description": "x", "amount": 0})
+	eq(t, k.call("transactions_list", obj{})["total"], 0)
+}
+
+func TestSameDayEntriesListNewestFirst(t *testing.T) {
+	k := newKit(t)
+	k.expense(10, "food", "ana", "2026-12-01")
+	k.expense(20, "food", "ana", "2026-12-01")
+	k.call("deposits_create", obj{"description": "a", "amount": 1, "date": "2026-12-01"})
+	k.call("deposits_create", obj{"description": "b", "amount": 2, "date": "2026-12-01"})
+	k.call("shopping_lists_create", obj{"name": "a", "date": "2026-12-01"})
+	k.call("shopping_lists_create", obj{"name": "b", "date": "2026-12-01"})
+	eq(t, first(k.call("expenses_list", obj{}))["amount"], 20)
+	eq(t, first(k.call("deposits_list", obj{}))["description"], "b")
+	eq(t, first(k.call("transactions_list", obj{}))["description"], "b")
+	eq(t, first(k.call("transactions_list", obj{"sort": "done,-date,-id"}))["description"], "b")
+	eq(t, first(k.call("shopping_lists_list", obj{}))["name"], "b")
+	card := k.call("cards_create", obj{"name": "Visa"})
+	k.call("card_charges_create", obj{"card_id": card["id"], "description": "a", "amount": 1, "date": "2026-12-01"})
+	k.call("card_charges_create", obj{"card_id": card["id"], "description": "b", "amount": 1, "date": "2026-12-01"})
+	eq(t, first(k.call("card_charges_list", obj{}))["description"], "b")
+}
+
+func TestCategoriesListTheUsedOnesMostUsedFirst(t *testing.T) {
+	k := newKit(t)
+	eq(t, k.call("categories_list", obj{})["data"], []any{})
+	k.expense(10, "food", "ana", "2026-12-01")
+	k.expense(10, "food", "ana", "2026-12-02")
+	k.call("transactions_create", obj{"description": "bus", "amount": 5, "category": "transport"})
+	k.call("transactions_create", obj{"description": "x", "amount": 5, "category": " "})
+	card := k.call("cards_create", obj{"name": "Visa"})
+	k.call("card_charges_create", obj{"card_id": card["id"], "description": "Shoes", "amount": 300, "category": "clothes"})
+	eq(t, k.call("categories_list", obj{"per_page": 100})["data"], []any{"food", "clothes", "transport"})
+}
+
+func TestLedgerFiltersByCategoryAndPersonInTheQuery(t *testing.T) {
+	k := newKit(t)
+	add := func(amount float64, category, person string) {
+		k.call("expenses_create", obj{"amount": amount, "description": "x", "category": category, "person": person})
+	}
+	add(10, "food", "ana")
+	add(20, "food", "bob")
+	add(30, "fun", "ana")
+	page := k.call("transactions_list", obj{"category": "food", "person": "ana", "per_page": 1})
+	eq(t, page["total"], 1)
+	eq(t, first(page)["amount"], 10)
+}
+
+func TestTextFiltersTakeSeveralValues(t *testing.T) {
+	k := newKit(t)
+	add := func(amount float64, category, person string) {
+		k.call("expenses_create", obj{"amount": amount, "description": "x", "category": category, "person": person})
+	}
+	add(10, "food", "ana")
+	add(20, "fun", "bob")
+	add(30, "home", "ana")
+	k.call("transactions_create", obj{"description": "salary", "amount": 100, "type": "income"})
+	eq(t, k.call("transactions_list", obj{"category": "food, fun"})["total"], 2)
+	eq(t, k.call("transactions_list", obj{"person": "ana,bob", "category": "home,fun"})["total"], 2)
+	eq(t, k.call("transactions_list", obj{"type": "income,one_off"})["total"], 4)
+	eq(t, k.call("expenses_list", obj{"category": "food,home"})["total"], 2)
+	list := k.call("shopping_lists_create", obj{})
+	item := k.call("shopping_items_create", obj{"item": "rice", "list_id": list["id"]})
+	k.call("shopping_items_create", obj{"item": "beans", "list_id": list["id"]})
+	k.call("shopping_items_update", obj{"id": item["id"], "set": obj{"status": "bought"}})
+	eq(t, k.call("shopping_items_list", obj{"status": "pending,bought"})["total"], 2)
+	eq(t, k.call("shopping_items_list", obj{"status": "bought"})["total"], 1)
+}
+
+func TestCardChargesAndBillsFilterByCategory(t *testing.T) {
+	k := newKit(t)
+	card := k.call("cards_create", obj{"name": "Visa"})
+	k.call("card_charges_create", obj{"card_id": card["id"], "description": "Shoes", "amount": 300, "category": "clothes"})
+	k.call("card_charges_create", obj{"card_id": card["id"], "description": "Gas", "amount": 50, "category": "car"})
+	k.call("bills_create", obj{"description": "Power", "amount": 200, "category": "home", "due_date": "2026-12-20"})
+	eq(t, k.call("card_charges_list", obj{"category": "clothes"})["total"], 1)
+	eq(t, k.call("bills_list", obj{"category": "home,car"})["total"], 1)
+	eq(t, k.call("deposits_list", obj{"person": "ana,bob"})["total"], 0)
+}
+
 func TestLedgerSortsPaidBillsLast(t *testing.T) {
 	k := newKit(t)
 	bill := k.call("bills_create", obj{"description": "water", "due_date": "2026-12-20"})
