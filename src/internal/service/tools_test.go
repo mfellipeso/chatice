@@ -542,6 +542,32 @@ func TestCardChargesAndBillsFilterByCategory(t *testing.T) {
 	eq(t, k.call("deposits_list", obj{"person": "ana,bob"})["total"], 0)
 }
 
+func TestCategoriesAreTrimmedAndRefuseCommas(t *testing.T) {
+	k := newKit(t)
+	row := k.call("expenses_create", obj{"amount": 1, "description": "x", "category": "  food ", "person": "ana"})
+	eq(t, row["category"], "food")
+	k.fails("expenses_create", obj{"amount": 1, "description": "x", "category": "bars, food", "person": "ana"})
+	k.fails("transactions_create", obj{"amount": 1, "description": "x", "category": "a,b"})
+	k.fails("expenses_update", obj{"id": row["id"], "set": obj{"category": "a,b"}})
+	k.fails("transactions_update", obj{"id": row["id"], "set": obj{"category": "a,b"}})
+	eq(t, k.call("transactions_update", obj{"id": row["id"], "set": obj{"category": " home "}})["category"], "home")
+	eq(t, k.call("transactions_list", obj{"category": "home"})["total"], 1)
+}
+
+func TestAFilterOfOnlyCommasMatchesNothing(t *testing.T) {
+	k := newKit(t)
+	k.expense(10, "x", "ana", "2026-12-01")
+	eq(t, k.call("transactions_list", obj{"category": ", ,"})["total"], 0)
+}
+
+func TestABillCanWaitForItsAmount(t *testing.T) {
+	k := newKit(t)
+	bill := k.call("transactions_create", obj{"description": "water", "due_date": "2026-12-20"})
+	eq(t, bill["type"], "bill")
+	k.fails("transactions_create", obj{"description": "water", "due_date": "2026-12-20", "amount": 0})
+	k.fails("transactions_create", obj{"description": "water"})
+}
+
 func TestLedgerSortsPaidBillsLast(t *testing.T) {
 	k := newKit(t)
 	bill := k.call("bills_create", obj{"description": "water", "due_date": "2026-12-20"})

@@ -156,7 +156,7 @@ func NewTools(h *Household) *Tools {
 		spec("wishes_update", "Change a wish by id, e.g. set bought=true.", change(h, &repository.Wishes)),
 		spec("wishes_delete", "Delete a wish by id.", remove(h, &repository.Wishes)),
 		spec("transactions_list", "List the ledger: every entry with its type (one_off, bill, fixed, card, installments, income, saving); filter type, month, person, category, card_id, paid.", list(h, &repository.Transactions)),
-		spec("transactions_create", "Add an expense to the ledger; with a due_date it is a bill to pay.", h.CreateTransaction),
+		spec("transactions_create", "Add an expense to the ledger: description and amount; with a due_date it is a bill to pay (its amount can come later).", h.CreateTransaction),
 		spec("transactions_update", "Change a ledger entry by id; set.type (one_off, bill, income) switches what it is.", h.UpdateTransaction),
 		spec("transactions_delete", "Delete a ledger entry by id.", remove(h, &repository.Transactions)),
 		spec("pots_list", "List piggy banks (cofrinhos) with balance and target.", list(h, &repository.Pots)),

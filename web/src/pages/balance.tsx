@@ -11,10 +11,11 @@ export function Balance() {
   const { t, money } = tr
   useTitle(t('balance.title'))
   const f = useFilters()
+  const d = useFilters('deposits')
   const month = f.month ?? thisMonth()
   const balance = useSuspenseQuery(view<Balance>('balance', month)).data
   const incomes = useSuspenseQuery(list('income_sources', { month, search: f.q, person: f.person })).data.data
-  const deposits = useSuspenseQuery(list('deposits', { month, search: f.q, person: f.person })).data.data
+  const deposits = useSuspenseQuery(list('deposits', { month, search: d.q, person: d.person })).data.data
   const people = useSuspenseQuery({ queryKey: ['people'], queryFn: () => api<string[]>('/people') }).data
   const me = useQuery(sessionQuery).data?.user?.display_name ?? ''
   const newIncome = useDrafts()
@@ -85,7 +86,7 @@ export function Balance() {
           <h2 className="pane-title" id="deposits-title">
             {t('balance.deposits')} · {tr.month(month)} <span className="dim">{deposits.length}</span>
           </h2>
-          <Toolbar search people onNew={newDeposit.addTop} />
+          <Toolbar search people scope="deposits" onNew={newDeposit.addTop} />
           <Rows
             resource="deposits"
             rows={deposits}

@@ -45,17 +45,51 @@ export function day(text: string): string | undefined {
   return t.getUTCFullYear() === +y && t.getUTCMonth() === +mo - 1 && t.getUTCDate() === +d ? y + '-' + mo + '-' + d : undefined
 }
 
-/** The page's filters, kept in the URL. */
-export type Filters = { month?: string; q?: string; status?: string; category?: string; person?: string }
+/** The page's filters, kept in the URL. A pane with its own filters prefixes them with its
+ * scope ("deposits.q"); the month stays the page's. */
+export type Filters = { month?: string; q?: string; status?: string; category?: string; person?: string; [scoped: string]: string | undefined }
 
+const KEYS = ['month', 'q', 'status', 'category', 'person']
 const text = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : String(v))
-export const filters = (s: Record<string, unknown>): Filters => ({
-  month: text(s.month),
-  q: text(s.q),
-  status: text(s.status),
-  category: text(s.category),
-  person: text(s.person),
-})
+export const filters = (s: Record<string, unknown>): Filters =>
+  Object.fromEntries(
+    Object.entries(s)
+      .filter(([k, v]) => KEYS.includes(k.split('.').pop()!) && text(v) !== undefined)
+      .map(([k, v]) => [k, text(v)]),
+  )
+
+/** A pane's filters: its scoped ones, with the page's month. */
+export function scoped(f: Filters, scope?: string): Filters {
+  if (!scope) return f
+  return { month: f.month, q: f[scope + '.q'], status: f[scope + '.status'], category: f[scope + '.category'], person: f[scope + '.person'] }
+}
+
+/** The chips' new value: picking "all" clears the others, picking another chip leaves "all". */
+export function chips(current: string | undefined, next: string[], all: string): string | undefined {
+  const values = next.includes(all) && picked(current).length ? [] : next.filter((v) => v !== all)
+  return values.length ? values.join(',') : undefined
+}
+
+/** A category typed in the picker that is not in use yet (commas are refused: they mean "or"). */
+export const isNewCategory = (typed: string, used: string[]) =>
+  typed.trim() !== '' && !typed.includes(',') && !used.some((c) => c.toLowerCase() === typed.trim().toLowerCase())
+
+/** Saves a cell's text unless unchanged; the error message, or '' when it saved. */
+export async function saveText(text: string, raw: string, save: (text: string) => unknown): Promise<string> {
+  if (text.trim() === raw.trim()) return ''
+  try {
+    await save(text)
+    return ''
+  } catch (e) {
+    return (e as Error).message
+  }
+}
+
+/** A pasted amount, read as written ("50" is fifty), formatted like a typed one. */
+export function pasteMoney(text: string, locale: string): string {
+  const v = amount(text)
+  return v === undefined ? '' : new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)
+}
 
 /** The values of a filter that takes several, kept comma-separated ("food,home"). */
 export const picked = (v?: string): string[] =>

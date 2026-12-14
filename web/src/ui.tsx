@@ -25,7 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group'
 import { draftBody, missing, type Create } from './drafts'
-import { kindOf, localDate, maskMoney, parseField, filters, picked, toggle, type Filters } from './fields'
+import { chips, isNewCategory, kindOf, localDate, maskMoney, parseField, pasteMoney, filters, picked, saveText, scoped, toggle, type Filters } from './fields'
 import { thisMonth, today, useTr } from './i18n'
 
 /** "None" or "all" in a Radix Select or ToggleGroup, whose items cannot have an empty value. */
@@ -41,8 +41,10 @@ function Cell(props: {
   className?: string
   field?: string
   onSave: (text: string) => unknown
+  /** Enter, once the value saved (a draft row is then created). */
+  onEnter?: () => void
 }) {
-  const { shown, raw = shown, label, placeholder, className, field, onSave } = props
+  const { shown, raw = shown, label, placeholder, className, field, onSave, onEnter } = props
   const { locale } = useTr()
   // Money is formatted as it is typed (the digits are cents).
   const money = field !== undefined && kindOf(field) === 'money'
@@ -55,17 +57,16 @@ function Cell(props: {
     setEditing(true)
   }
   const cancel = useRef(false)
+  const enter = useRef(false)
   const done = async (text: string) => {
     setEditing(false)
     const cancelled = cancel.current
-    cancel.current = false
-    if (cancelled || text.trim() === raw.trim()) return
-    try {
-      await onSave(text)
-      setError('')
-    } catch (e) {
-      setError((e as Error).message)
-    }
+    const entered = enter.current
+    cancel.current = enter.current = false
+    if (cancelled) return
+    const err = await saveText(text, raw, onSave)
+    setError(err)
+    if (!err && entered) onEnter?.()
   }
   return (
     <span
@@ -96,12 +97,15 @@ function Cell(props: {
             inputMode={money ? 'numeric' : undefined}
             onChange={(e) => {
               const text = e.currentTarget.value.replace(/\n/g, ' ')
-              setDraft(money ? maskMoney(text, locale) : text)
+              // a pasted amount is read as written; typed digits fill from the cents
+              const pasted = (e.nativeEvent as InputEvent).inputType === 'insertFromPaste'
+              setDraft(!money ? text : pasted ? pasteMoney(text, locale) : maskMoney(text, locale))
             }}
             onBlur={(e) => done(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
+                enter.current = true
                 e.currentTarget.blur()
               }
               if (e.key === 'Escape') {
@@ -124,6 +128,8 @@ export type Ctx = {
   /** Saves fields: shown at once, then sent (by PATCH, or by request when given). */
   save: (patch: Row, request?: { method: string; path: string; body?: unknown }) => Promise<unknown>
   draft: boolean
+  /** A draft row: creates it (Enter in a cell, once the cell saved). */
+  submit?: () => void
 }
 
 /** A cell bound to a row field, shown and parsed by the field's kind (money, day, number). */
@@ -156,6 +162,7 @@ export function Field(props: {
         if (parsed === undefined) throw new Error(tr.t('ui.invalid'))
         return ctx.save({ [field]: parsed })
       }}
+      onEnter={ctx.submit}
     />
   )
   if (kind !== 'date') return cell
@@ -330,7 +337,7 @@ export function CategoryField({ row, ctx, label }: { row: Row; ctx: Ctx; label: 
   const used = (useQuery({ ...list('categories'), enabled: open }).data?.data ?? []) as unknown as string[]
   const value: string = row.category ?? ''
   const typed = search.trim()
-  const isNew = typed !== '' && !used.some((c) => c.toLowerCase() === typed.toLowerCase())
+  const isNew = isNewCategory(typed, used)
   const pick = (v: string | null) => {
     setOpen(false)
     setSearch('')
@@ -423,8 +430,9 @@ export function Crumbs({ parent, current }: { parent?: ReactNode; current: strin
 
 /** The filters the page's data follows. Deferred: a filter change keeps the current rows on screen
  * while the new query suspends, instead of blanking the page until it loads. */
-export function useFilters(): Filters {
-  return useDeferredValue(useSearch({ strict: false }) as Filters)
+/** The page's filters, or a pane's (see Toolbar's scope). */
+export function useFilters(scope?: string): Filters {
+  return scoped(useDeferredValue(useSearch({ strict: false }) as Filters), scope)
 }
 
 function useSetFilters() {
@@ -437,10 +445,20 @@ type Chip = { value?: string; label: string }
 
 /** The pane toolbar: month picker, expanding search, filters (chips, category, person), "New".
  * Every filter lives in the URL and goes to the API: the database does the filtering. */
-export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[]; categories?: boolean; people?: boolean; onNew?: () => void }) {
+export function Toolbar(props: {
+  month?: string
+  search?: boolean
+  chips?: Chip[]
+  categories?: boolean
+  people?: boolean
+  /** A pane with filters of its own on a page with others: they are kept under this name. */
+  scope?: string
+  onNew?: () => void
+}) {
   const tr = useTr()
   const { t } = tr
-  const f = useSearch({ strict: false }) as Filters // not deferred: the controls answer at once
+  const f = scoped(useSearch({ strict: false }) as Filters, props.scope) // not deferred: the controls answer at once
+  const key = (k: string) => (props.scope ? props.scope + '.' + k : k)
   const set = useSetFilters()
   const [searching, setSearching] = useState(!!f.q)
   const active = !!(f.status || f.category || f.person)
@@ -458,7 +476,7 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
             role="search"
             onSubmit={(e) => {
               e.preventDefault()
-              set({ q: String(new FormData(e.currentTarget).get('q') ?? '') })
+              set({ [key('q')]: String(new FormData(e.currentTarget).get('q') ?? '') })
             }}
           >
             <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('ui.search')} onClick={() => setSearching(!searching)}>
@@ -473,7 +491,7 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
             variant="ghost"
             size="icon"
             className={cn('text-muted-foreground aria-expanded:text-brand', active && 'text-brand')}
-            aria-controls="filters"
+            aria-controls={key('filters')}
             aria-expanded={filtering}
             aria-label={t('ui.filters')}
             onClick={() => setFiltering(!filtering)}
@@ -489,11 +507,11 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
         )}
       </div>
       {hasFilters && (
-        <div className="filter-row" id="filters" hidden={!filtering}>
+        <div className="filter-row" id={key('filters')} hidden={!filtering}>
           {props.categories && (
-            <MultiFilter label={t('ledger.category')} value={f.category} options={categories} onChange={(category) => set({ category })} />
+            <MultiFilter label={t('ledger.category')} value={f.category} options={categories} onChange={(category) => set({ [key('category')]: category })} />
           )}
-          {props.people && <MultiFilter label={t('balance.person')} value={f.person} options={people} onChange={(person) => set({ person })} />}
+          {props.people && <MultiFilter label={t('balance.person')} value={f.person} options={people} onChange={(person) => set({ [key('person')]: person })} />}
           {props.chips && (
           <ToggleGroup
             type="multiple"
@@ -501,11 +519,7 @@ export function Toolbar(props: { month?: string; search?: boolean; chips?: Chip[
             size="sm"
             aria-label={t('ui.filters')}
             value={f.status ? picked(f.status) : [EMPTY]}
-            onValueChange={(v) => {
-              // "all" (EMPTY) clears the others; picking another leaves "all"
-              const next = v.includes(EMPTY) && !picked(f.status).length ? v.filter((x) => x !== EMPTY) : v.includes(EMPTY) ? [] : v
-              set({ status: next.length ? next.join(',') : undefined })
-            }}
+            onValueChange={(v) => set({ [key('status')]: chips(f.status, v, EMPTY) })}
           >
             {props.chips.map((c) => (
               <ToggleGroupItem key={c.label} value={c.value ?? EMPTY}>
@@ -648,6 +662,7 @@ export function Rows(props: {
   const draftCtx = (d: Draft): Ctx => ({
     draft: true,
     save: async (patch) => drafts!.patch(d.id, patch),
+    submit: () => saveDraft(d, document.querySelector('tr[data-draft="' + d.id + '"]')),
   })
   /** Creates a draft, or takes the user to the key field still blank. */
   const saveDraft = (d: Draft, row: HTMLElement | null) => {
@@ -685,13 +700,7 @@ export function Rows(props: {
         <TableRow
           key={'draft' + d.id}
           className="draft"
-          onKeyDown={(e) => {
-            // Enter in a cell saves the cell (its own handler), then the draft when it is ready.
-            if (e.key === 'Enter' && (e.target as Element).tagName === 'TEXTAREA') {
-              const row = e.currentTarget
-              queueMicrotask(() => saveDraft(d, row))
-            }
-          }}
+          data-draft={d.id}
           ref={(el) => {
             if (el && d.id === fresh) {
               fresh = 0

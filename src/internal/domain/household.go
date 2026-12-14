@@ -132,7 +132,7 @@ type NewWish struct {
 
 type NewTransaction struct {
 	Description *string  `json:"description,omitempty" jsonschema:"What it is, e.g. \"Pharmacy\". Required."`
-	Amount      *float64 `json:"amount,omitempty" jsonschema:"Amount in BRL, greater than zero. Required."`
+	Amount      *float64 `json:"amount,omitempty" jsonschema:"Amount in BRL, greater than zero. Required, except for a bill (with due_date) whose amount is not known yet."`
 	Date        *string  `json:"date,omitempty" jsonschema:"YYYY-MM-DD. Defaults to today."`
 	DueDate     *string  `json:"due_date,omitempty" jsonschema:"Due date YYYY-MM-DD: makes it a bill (boleto) to pay."`
 	Category    *string  `json:"category,omitempty"`

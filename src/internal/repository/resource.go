@@ -213,9 +213,10 @@ func (h *Household) List(ctx context.Context, r *Resource, q domain.ListQuery) (
 					args = append(args, part)
 				}
 			}
-			if len(marks) > 0 {
-				wheres = append(wheres, column+" IN ("+strings.Join(marks, ", ")+")")
+			if len(marks) == 0 {
+				marks = []string{"NULL"} // only commas: no value, so nothing matches
 			}
+			wheres = append(wheres, column+" IN ("+strings.Join(marks, ", ")+")")
 
 			continue
 		}

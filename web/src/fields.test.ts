@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filters, localDate, maskMoney, parseField, picked, toggle } from './fields.ts'
+import { chips, filters, isNewCategory, localDate, maskMoney, parseField, pasteMoney, picked, saveText, scoped, toggle } from './fields.ts'
 
 test('amounts typed either way', () => {
   assert.equal(parseField('amount', '12,90'), 12.9)
@@ -42,12 +42,12 @@ test('money is formatted as it is typed, from the cents up', () => {
 })
 
 test('the filters kept in the URL', () => {
-  assert.deepEqual(filters({ month: '2026-12', q: '', status: 'bill', category: 'food', person: 'Ana', other: 'x' }), {
+  assert.deepEqual(filters({ month: '2026-12', q: '', status: 'bill', category: 'food', person: 'Ana', other: 'x', 'deposits.q': 'gift', 'x.other': 'y' }), {
     month: '2026-12',
-    q: undefined,
     status: 'bill',
     category: 'food',
     person: 'Ana',
+    'deposits.q': 'gift',
   })
 })
 
@@ -58,4 +58,44 @@ test('a filter with several values', () => {
   assert.equal(toggle('food', 'home'), 'food,home')
   assert.equal(toggle('food,home', 'food'), 'home')
   assert.equal(toggle('food', 'food'), undefined)
+})
+
+test("a pane keeps its own filters; the month is the page's", () => {
+  const f = filters({ month: '2026-12', q: 'rent', person: 'Ana', 'deposits.person': 'Bob' })
+  assert.deepEqual(scoped(f), f)
+  assert.deepEqual(scoped(f, 'deposits'), { month: '2026-12', q: undefined, status: undefined, category: undefined, person: 'Bob' })
+})
+
+test('chips: "all" clears the others, another chip leaves "all"', () => {
+  const ALL = '-'
+  assert.equal(chips(undefined, [ALL, 'bill'], ALL), 'bill')
+  assert.equal(chips('bill', ['bill', 'income'], ALL), 'bill,income')
+  assert.equal(chips('bill', ['bill', ALL], ALL), undefined)
+  assert.equal(chips('bill', [], ALL), undefined)
+})
+
+test('a pasted amount keeps its value', () => {
+  assert.equal(pasteMoney('50', 'pt-BR'), '50,00')
+  assert.equal(pasteMoney('R$ 12.5', 'pt-BR'), '12,50')
+  assert.equal(pasteMoney('1.234,5', 'pt-BR'), '1.234,50')
+  assert.equal(pasteMoney('abc', 'pt-BR'), '')
+})
+
+test('a new category is typed, unused and without commas', () => {
+  assert.equal(isNewCategory(' Bars ', ['food']), true)
+  assert.equal(isNewCategory('FOOD', ['food']), false)
+  assert.equal(isNewCategory('  ', ['food']), false)
+  assert.equal(isNewCategory('bars, food', []), false)
+})
+
+test('a cell save reports its error instead of throwing', async () => {
+  assert.equal(await saveText('a', 'a', () => assert.fail('unchanged text is not saved')), '')
+  assert.equal(await saveText('b', 'a', async () => {}), '')
+  assert.equal(
+    await saveText('b', 'a', () => {
+      throw new Error('invalid')
+    }),
+    'invalid',
+  )
+  assert.equal(await saveText('b', 'a', () => Promise.reject(new Error('refused'))), 'refused')
 })
