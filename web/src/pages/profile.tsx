@@ -1,8 +1,6 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { REGEXP_ONLY_DIGITS } from 'input-otp'
 import { Fragment, useState } from 'react'
-import { toast } from 'sonner'
-import { api, showError, write, type User } from '../api'
+import { api, showError, toast, write, type User } from '../api'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '../components/ui/input-otp'
@@ -43,7 +41,7 @@ export function PronounSelect({ value }: { value: string }) {
   return (
     <>
       <Label htmlFor="pronouns">{t('ui.pronouns')}</Label>
-      <Select value={picked} onValueChange={setPicked}>
+      <Select name="pronouns" value={picked} onValueChange={(v) => v && setPicked(v)}>
         <SelectTrigger id="pronouns" className="w-full">
           <SelectValue />
         </SelectTrigger>
@@ -56,7 +54,6 @@ export function PronounSelect({ value }: { value: string }) {
           ))}
         </SelectContent>
       </Select>
-      <input type="hidden" name="pronouns" value={picked === EMPTY ? '' : picked} />
     </>
   )
 }
@@ -93,7 +90,7 @@ export function Profile() {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
     try {
-      await write('PUT', '/profile', { display_name: f.get('display_name'), locale: f.get('locale'), pronouns: f.get('pronouns') })
+      await write('PUT', '/profile', { display_name: f.get('display_name'), locale: f.get('locale'), pronouns: f.get('pronouns') === EMPTY ? '' : f.get('pronouns') })
       for (const c of p.channels) {
         const phone = String(f.get(c.name) ?? '')
         if (phone.replace(/\D/g, '') !== (contact(c.name)?.phone ?? '')) await write('PUT', '/profile/phones/' + c.name, { phone })
@@ -166,7 +163,7 @@ export function Profile() {
                     <div className="field-row">
                       <Input id={c.name} name={c.name} type="tel" inputMode="tel" autoComplete="off" defaultValue={k?.phone ?? ''} />
                       {!k?.verified && (
-                        <Button type="button" variant="outline" onClick={(e) => verify(c.name, e.currentTarget.form!)}>
+                        <Button type="button" variant="outline" onClick={(e) => verify(c.name, (e.currentTarget as HTMLButtonElement).form!)}>
                           {t('profile.verify')}
                         </Button>
                       )}
@@ -180,9 +177,9 @@ export function Profile() {
                             name="code"
                             form={'confirm-' + c.name}
                             maxLength={6}
-                            pattern={REGEXP_ONLY_DIGITS}
+                            pattern="digits"
                             required
-                            onComplete={() => document.querySelector<HTMLFormElement>('#confirm-' + c.name)?.requestSubmit()}
+                            onValueCommit={() => document.querySelector<HTMLFormElement>('#confirm-' + c.name)?.requestSubmit()}
                           >
                             <InputOTPGroup>
                               {[0, 1, 2, 3, 4, 5].map((i) => (
@@ -210,7 +207,7 @@ export function Profile() {
           <section className="pane">
             <h2 className="pane-title">{t('profile.password_title')}</h2>
             <form className="stack" onSubmit={changePassword}>
-              <input type="text" name="username" autoComplete="username" defaultValue={p.user.username} hidden />
+              <Input type="text" name="username" autoComplete="username" defaultValue={p.user.username} hidden />
               <Label htmlFor="current">{t('profile.current_password')}</Label>
               <Input id="current" name="current" type="password" autoComplete="current-password" required />
               <NewPassword name="new" label={t('profile.new_password')} />

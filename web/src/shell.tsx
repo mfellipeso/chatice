@@ -1,20 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, LogOut, Moon, Settings, Sun, User } from 'lucide-react'
-import { Fragment, useEffect } from 'react'
-import { api, queryClient, sessionQuery } from './api'
+import { useEffect } from 'react'
+import { api, queryClient, sessionQuery, toast } from './api'
 import { Button } from './components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from './components/ui/dropdown-menu'
-import { Toaster } from './components/ui/sonner'
+import { Toaster } from './components/ui/toast'
+import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group'
 import { adoptLocale, LOCALES, setLocale, useTr, type Locale } from './i18n'
 import { initials } from './initials'
 import type { User as Account } from './api'
@@ -59,7 +61,7 @@ export function Shell() {
         </span>
         <span>v0.1</span>
       </footer>
-      <Toaster position="bottom-right" duration={6000} />
+      <Toaster toaster={toast} side="bottom" align="end" aria-label={t('ui.notifications')} />
     </div>
   )
 }
@@ -76,21 +78,13 @@ function UserNav() {
       <Link to="/cards">{t('nav.cards')}</Link>
       <Link to="/pots">{t('nav.pots')}</Link>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button type="button" className="linkish more-btn">
-            {t('nav.more')} <ChevronDown />
-          </button>
+        <DropdownMenuTrigger className="linkish more-btn">
+          {t('nav.more')} <ChevronDown />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
-          <DropdownMenuItem asChild>
-            <Link to="/balance">{t('nav.balance')}</Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link to="/fixed">{t('nav.fixed')}</Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link to="/wishes">{t('nav.wishes')}</Link>
-          </DropdownMenuItem>
+          <DropdownMenuItem render={<Link to="/balance" />}>{t('nav.balance')}</DropdownMenuItem>
+          <DropdownMenuItem render={<Link to="/fixed" />}>{t('nav.fixed')}</DropdownMenuItem>
+          <DropdownMenuItem render={<Link to="/wishes" />}>{t('nav.wishes')}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </>
@@ -108,29 +102,25 @@ function UserMenu({ user }: { user: Account }) {
   }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="icon" className="rounded-full text-xs font-semibold" title={user.display_name}>
-          <span aria-hidden="true">{initials(user.display_name)}</span>
-          <span className="sr-only">{t('nav.account')}</span>
-        </Button>
+      <DropdownMenuTrigger render={<Button type="button" variant="outline" size="icon" className="rounded-full text-xs font-semibold" />}>
+        <span aria-hidden="true">{initials(user.display_name)}</span>
+        <span className="sr-only">{t('nav.account')}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-52">
-        <DropdownMenuLabel>{user.display_name}</DropdownMenuLabel>
-        <DropdownMenuItem asChild>
-          <Link to="/profile">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{user.display_name}</DropdownMenuLabel>
+          <DropdownMenuItem render={<Link to="/profile" />}>
             <User /> {t('nav.profile')}
-          </Link>
-        </DropdownMenuItem>
-        {user.admin && (
-          <DropdownMenuItem asChild>
-            <Link to="/admin">
-              <Settings /> {t('nav.admin')}
-            </Link>
           </DropdownMenuItem>
-        )}
+          {user.admin && (
+            <DropdownMenuItem render={<Link to="/admin" />}>
+              <Settings /> {t('nav.admin')}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t('nav.language')}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={locale} onValueChange={(l) => setLocale(l as Locale)}>
+        <DropdownMenuRadioGroup value={locale} onValueChange={(l) => l && setLocale(l as Locale)}>
+          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t('nav.language')}</DropdownMenuLabel>
           {LOCALES.map((l) => (
             <DropdownMenuRadioItem key={l} value={l} lang={l}>
               {t('lang.' + l)}
@@ -138,7 +128,7 @@ function UserMenu({ user }: { user: Account }) {
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={flipTheme}>
+        <DropdownMenuItem onSelect={() => flipTheme()}>
           <span className="contents dark:hidden">
             <Moon /> {t('theme.to_dark')}
           </span>
@@ -158,26 +148,19 @@ function UserMenu({ user }: { user: Account }) {
 function Languages() {
   const { t, locale } = useTr()
   return (
-    <nav className="lang" aria-label={t('nav.language')}>
-      {LOCALES.map((l, i) => (
-        <Fragment key={l}>
-          {i > 0 && <span aria-hidden="true">|</span>}
-          <a
-            href={location.pathname + location.search}
-            hrefLang={l}
-            lang={l}
-            title={t('lang.' + l)}
-            aria-current={l === locale ? 'true' : undefined}
-            onClick={(e) => {
-              e.preventDefault()
-              setLocale(l)
-            }}
-          >
-            {l === 'en' ? 'EN' : 'PT'}
-          </a>
-        </Fragment>
+    <ToggleGroup
+      size="sm"
+      spacing={0}
+      aria-label={t('nav.language')}
+      value={[locale]}
+      onValueChange={(v) => v[0] && setLocale(v[0] as Locale)}
+    >
+      {LOCALES.map((l) => (
+        <ToggleGroupItem key={l} value={l} lang={l} aria-label={t('lang.' + l)}>
+          {l === 'en' ? 'EN' : 'PT'}
+        </ToggleGroupItem>
       ))}
-    </nav>
+    </ToggleGroup>
   )
 }
 

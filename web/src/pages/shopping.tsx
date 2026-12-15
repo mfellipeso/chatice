@@ -26,11 +26,9 @@ export function ListsTable({ lists }: { lists: Row[] }) {
       cell: (l, ctx) => (
         <span className="name-cell">
           <Field row={l} field="name" ctx={ctx} label={t('shopping.name')} placeholder={t('shopping.untitled')} className="ink" />
-          <OpenButton>
-            <Link to="/shopping/$id" params={{ id: String(l.id) }}>
-              <PanelRight />
-              {t('ui.open')}
-            </Link>
+          <OpenButton render={<Link to="/shopping/$id" params={{ id: String(l.id) }} />}>
+            <PanelRight />
+            {t('ui.open')}
           </OpenButton>
         </span>
       ),

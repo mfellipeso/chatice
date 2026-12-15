@@ -117,13 +117,6 @@ export function toggle(v: string | undefined, value: string): string | undefined
   return next.length ? next.join(',') : undefined
 }
 
-/** "2026-12-05" as that day at local midnight (calendars work in local time). */
-export function localDate(iso?: string | null): Date | undefined {
-  const d = iso ? day(iso) : undefined
-  // a date-time without a zone reads as local time
-  return d ? new Date(d + 'T00:00') : undefined
-}
-
 export function parseField(field: string, text: string): string | number | null | undefined {
   const s = text.trim()
   if (s === '') return null

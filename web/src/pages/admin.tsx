@@ -2,8 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Eye, EyeOff, X } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
-import { act, api, queryClient, sessionQuery, setupQuery, showError, write, type User } from '../api'
+import { act, api, queryClient, sessionQuery, setupQuery, showError, toast, write, type User } from '../api'
 import { Button } from '../components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog'
 import { Input } from '../components/ui/input'
@@ -14,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useTitle, useTr } from '../i18n'
 import { Check, Delete, RowHead, Toolbar } from '../ui'
 import { LocaleSelect, NewPassword, PronounSelect } from './profile'
+import { Toggle } from '../components/ui/toggle'
 
 type Member = User & { contacts: { channel: string; phone: string; verified: boolean }[] }
 type Provider = { id: string; name: string; model: string }
@@ -153,10 +153,8 @@ export function Admin() {
 function CloseButton() {
   const { t } = useTr()
   return (
-    <DialogClose asChild>
-      <Button type="button" variant="ghost" size="icon" className="absolute top-3 right-3" aria-label={t('ui.close')}>
-        <X />
-      </Button>
+    <DialogClose render={<Button type="button" variant="ghost" size="icon" className="absolute top-3 right-3" aria-label={t('ui.close')} />}>
+      <X />
     </DialogClose>
   )
 }
@@ -311,7 +309,7 @@ function AIDialog({ settings, open, onOpenChange }: { settings: Settings; open: 
         </DialogHeader>
         <form className="stack" onSubmit={submit}>
           <Label htmlFor="ai-provider">{t('ai.provider')}</Label>
-          <Select name="provider" value={provider} onValueChange={setProvider}>
+          <Select name="provider" value={provider} onValueChange={(v) => v && setProvider(v)}>
             <SelectTrigger id="ai-provider" className="w-full">
               <SelectValue />
             </SelectTrigger>
@@ -348,17 +346,15 @@ function Secret({ id, name, placeholder, required }: { id: string; name: string;
   return (
     <div className="relative">
       <Input id={id} name={name} type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} placeholder={placeholder} required={required} className="pr-10" />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground aria-pressed:text-brand"
-        aria-pressed={shown}
+      <Toggle
+        size="sm"
+        className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground data-pressed:text-brand"
+        pressed={shown}
+        onPressedChange={setShown}
         aria-label={t('ui.show_secret')}
-        onClick={() => setShown(!shown)}
       >
         {shown ? <EyeOff /> : <Eye />}
-      </Button>
+      </Toggle>
     </div>
   )
 }

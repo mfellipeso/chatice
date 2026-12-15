@@ -132,34 +132,24 @@ a[data-slot] { color: inherit; text-decoration: none; }
 }
 
 .links { display: flex; align-items: center; gap: 1.4rem; margin-left: auto; }
-.links a, .linkish {
+.links > a, .linkish {
   color: var(--ink);
   font: 500 12px/1 var(--sans);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   text-decoration: none;
 }
-.links a:hover, .linkish:hover { color: var(--brand); }
+.links > a:hover, .linkish:hover { color: var(--brand); }
 .linkish { cursor: pointer; }
 
 .controls { display: flex; align-items: center; gap: 1.1rem; }
 .links:empty + .controls { margin-left: auto; }
 
-.lang { display: flex; align-items: center; gap: 0.45rem; color: var(--line-strong); font-size: 12px; }
-.lang a {
-  color: var(--dim);
-  text-decoration: none;
-  letter-spacing: 0.14em;
-  padding: 0.2rem 0 0.15rem;
-  border-bottom: 1.5px solid transparent;
-}
-.lang a:hover { color: var(--ink); }
 .field-row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .field-row [data-slot="input"] { flex: 1; }
 .bot-photos { display: flex; flex-wrap: wrap; gap: 1rem; }
 .bot-photos a { display: grid; justify-items: center; gap: .4rem; color: var(--ink); text-decoration: none; }
 .bot-photos img { border-radius: 50%; outline: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); }
-.lang a[aria-current="true"] { color: var(--ink); border-bottom-color: var(--brand); font-weight: 600; }
 
 
 /* ---------- hero ---------- */
@@ -293,21 +283,7 @@ a.stat:hover { background: var(--hover); }
 
 /* shopping: finished lists and bought items are struck through, ignored ones fade */
 .rows tr.done :is(td, th, a) { color: var(--dim); }
-/* hand-inked checkbox: a wobbly box, ticked with a brush stroke when done */
-.check {
-  width: 1.6rem;
-  height: 1.6rem;
-  background: var(--dim);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M4 5.5C9 4.2 15 4.8 22.5 4.2C23.3 10 22.6 16.5 23.4 23C16.5 23.8 10 22.9 4.6 23.6C3.9 17 4.6 11 4 5.5Z' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  display: block;
-  cursor: pointer;
-  transition: transform 0.15s ease, background-color 0.2s ease;
-}
-.check:hover { background: var(--brand); }
-.check.checked { background: var(--ink); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M4 5.5C9 4.2 15 4.8 22.5 4.2C23.3 10 22.6 16.5 23.4 23C16.5 23.8 10 22.9 4.6 23.6C3.9 17 4.6 11 4 5.5Z' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M7 14.5C9 15.8 10.6 18 12 20.5C14.5 14 19 7.5 27 1.5' fill='none' stroke='black' stroke-width='4.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .rows td:first-child, .check-cell { width: 2.75rem; }
-/* the mask hides the button's own outline, so the ring goes on its form */
-:is(td, th):has(> .check:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
 /* ink strike: a brush stroke drawn over the text instead of line-through */
 .rows tr.done .ink { position: relative; color: var(--dim); }
 .rows tr.done .ink::after {
@@ -334,42 +310,34 @@ a.stat:hover { background: var(--hover); }
 .small-link { color: var(--dim); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; text-decoration: none; }
 .small-link:hover { color: var(--brand); }
 /* inline-editable cells: each fills its table cell as a shadcn input, the same box whether it is
-   being edited or not, so clicking moves nothing. Its border shows on hover; editing adds the ring. */
+   being edited or not, so clicking moves nothing. Its border shows on hover; editing adds the ring.
+   Text cells are textareas (ui-sdk Textarea, autoResize); the category cell is a popover trigger. */
 .cell {
-  position: relative; display: block; box-sizing: border-box; width: 100%; min-width: 3ch; min-height: 2.25rem;
-  padding: 0.4rem 0.75rem; cursor: text; outline: 0;
+  position: relative; display: block; box-sizing: border-box; width: 100%; min-width: 3ch; min-height: 2.25rem; margin: 0;
+  padding: 0.4rem 0.75rem; cursor: text; outline: 0; resize: none; overflow: hidden;
+  font: inherit; font-variant-numeric: inherit; letter-spacing: inherit; text-align: inherit; color: inherit; background: transparent;
   border: 1px solid transparent; border-radius: calc(var(--radius) - 2px);
   transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
 }
-:is(td, th):hover .cell:not(:has(textarea)) {
+.cell::placeholder { color: var(--dim); opacity: 0.6; }
+:is(td, th):hover .cell:not(:focus) {
   border-color: var(--input); background: color-mix(in srgb, var(--input) 12%, transparent); box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
 }
 /* the whole table cell edits its value (ui.tsx editCell) */
 :is(td, th):has(.cell) { cursor: text; }
-.cell:focus-visible, .cell:has(textarea), .cell[data-state="open"] { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent); background: var(--raised); }
+textarea.cell:focus, .cell:focus-visible, .cell[data-open] { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent); background: var(--raised); }
 .cell:empty::before { content: attr(data-placeholder); color: var(--dim); opacity: 0.6; }
-/* Editing: the text stays (hidden, following what is typed) and the field lies exactly over it,
-   so nothing moves. Spaces are kept; wrapping follows the place (none in a table row). */
-.cell-mirror { visibility: hidden; white-space-collapse: preserve; }
-.cell textarea {
-  position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; margin: 0; padding: inherit;
-  font: inherit; font-variant-numeric: inherit; letter-spacing: inherit; word-spacing: inherit; text-transform: inherit; text-align: inherit; color: inherit;
-  white-space: inherit; white-space-collapse: preserve; overflow: hidden; resize: none;
-  border: 0; border-radius: inherit; outline: 0; background: transparent;
-}
 .cell.invalid { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 25%, transparent); }
+.cell-box { display: block; min-width: 0; }
+.cell-error { display: block; margin-top: 0.2rem; color: var(--bad); font-size: 12px; white-space: normal; }
 /* in a date or name cell the field shares the row with a button */
-:is(.date-cell, .name-cell) .cell { flex: 1; width: auto; }
-.cell.invalid[data-error]::after { content: attr(data-error); display: block; margin-top: 0.2rem; color: var(--bad); font-size: 12px; white-space: normal; }
-td:has(> .cell[data-field="item"]) { width: 45%; }
+:is(.date-cell, .name-cell) :is(.cell-box, .cell) { flex: 1; width: auto; }
+td:has(.cell[data-field="item"]) { width: 45%; }
 svg.lucide { width: 1rem; height: 1rem; flex: none; stroke-width: 1.8; }
 /* Notion-style toolbar: icons on the right, filters on their own row below */
 .pane-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 0.25rem; height: 2rem; margin: -0.25rem 0 0.75rem; }
 .pane-toolbar form { display: flex; align-items: center; }
-.toolbar-search input { outline: 0; width: 0; padding: 0; border: 0; opacity: 0; height: 2rem; transition: width 160ms ease, opacity 160ms ease; }
 .toolbar-search.open { flex: 0 1 13rem; min-width: 0; }
-.toolbar-search.open input { width: 100%; min-width: 0; padding: 0 0.4rem; opacity: 1; border-bottom: 1px solid var(--line-strong); }
-.toolbar-search input:focus-visible { border-bottom-color: var(--brand); }
 .filter-row { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.75rem; }
 .display.struck { text-decoration: line-through; text-decoration-color: var(--line-strong); text-decoration-thickness: 2px; }
 /* top-right side of a totals hero: totals and filters, right-aligned */
@@ -430,7 +398,7 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 /* a date cell's calendar button, shown like "open" */
 .date-cell { display: flex; align-items: center; gap: 0.25rem; }
 .date-pick { opacity: 0; }
-:is(tr, .date-cell):hover .date-pick, tr:focus-within .date-pick, .date-pick:focus-visible, .date-pick[data-state="open"] { opacity: 1; }
+:is(tr, .date-cell):hover .date-pick, tr:focus-within .date-pick, .date-pick:focus-visible, .date-pick[data-open] { opacity: 1; }
 @media (hover: none) { .open-btn, .date-pick { opacity: 1; } }
 .stat .label svg { color: var(--brand); }
 
@@ -509,7 +477,6 @@ tr:hover .open-btn, tr:focus-within .open-btn, .open-btn:focus-visible { opacity
 
 /* a checked row's text fades to its done colour */
 .rows tr .ink { transition: color 0.25s ease; }
-.check:active { transform: scale(0.88); }
 
 /* ---------- admin: AI and bot settings ---------- */
 

@@ -322,6 +322,7 @@
   "bot.token_saved": "Token salvo.",
   "bot.token_hint": "Crie o bot com o @BotFather e cole o token. Ele é conferido com o Telegram, guardado cifrado e nunca é exibido de novo.",
   "ui.close": "Fechar",
+  "ui.notifications": "Notificações",
   "ui.show_secret": "Mostrar",
   "ai.check_failed": "A IA não respondeu: confira a chave e o modelo.",
   "bot.refused": "O Telegram recusou o token: confira se copiou ele inteiro.",

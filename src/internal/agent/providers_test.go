@@ -10,7 +10,7 @@ import (
 )
 
 func TestOllamaIsTheFirstProvider(t *testing.T) {
-	if len(Providers) == 0 || Providers[0].ID != "ollama" || Providers[0].Model == "" {
+	if len(Providers) == 0 || Providers[0].ID != "ollama" || Providers[0].Model != "deepseek-v4.1-flash:1214" {
 		t.Fatal(Providers)
 	}
 	m, err := Connect(domain.AI{Provider: "ollama", Model: "qwen", APIKey: "k"})

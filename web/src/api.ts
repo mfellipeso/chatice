@@ -1,11 +1,14 @@
 import { QueryCache, QueryClient, queryOptions } from '@tanstack/react-query'
-import { toast } from 'sonner'
+import { createToaster } from './components/ui/toast'
 
 // The browser holds no tokens: the Go server (a BFF) keeps the session in an HttpOnly cookie,
 // so every call is a same-origin fetch.
 
 export type Row = Record<string, any>
 export type Page = { data: Row[]; page: number; per_page: number; total: number }
+
+/** The app's toasts (the shell's Toaster shows them). */
+export const toast = createToaster({ duration: 6000 })
 
 class ApiError extends Error {
   status: number

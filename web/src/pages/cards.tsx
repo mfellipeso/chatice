@@ -20,11 +20,9 @@ export function Cards() {
         <span className="name-cell">
           <Field row={k} field="name" ctx={ctx} label={t('cards.name')} placeholder={t('cards.name')} />
           {!ctx.draft && (
-            <OpenButton>
-              <Link to="/cards/$id" params={{ id: String(k.id) }}>
-                <PanelRight />
-                {t('ui.open')}
-              </Link>
+            <OpenButton render={<Link to="/cards/$id" params={{ id: String(k.id) }} />}>
+              <PanelRight />
+              {t('ui.open')}
             </OpenButton>
           )}
         </span>

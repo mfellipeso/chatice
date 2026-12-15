@@ -21,6 +21,8 @@ function stored(): Locale | null {
 }
 
 let current: Locale = stored() ?? (navigator.language.startsWith('en') ? 'en' : 'pt-BR')
+// index.html says pt-BR: screen readers and the components read the page's language from it
+document.documentElement.lang = current
 const listeners = new Set<() => void>()
 
 function apply(l: Locale) {

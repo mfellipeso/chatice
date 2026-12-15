@@ -1,8 +1,7 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { Calendar as CalendarIcon, CalendarDays, Check as CheckIcon, ChevronLeft, ChevronRight, ListFilter, Plus, Search, Trash2 } from 'lucide-react'
-import { enUS, ptBR } from 'react-day-picker/locale'
-import { Fragment, useDeferredValue, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useDeferredValue, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { act, api, glide, list, patchRows, write, type Row } from './api'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from './components/ui/command'
@@ -18,21 +17,26 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from './components/ui/alert-dialog'
+import { AlertDialogClose } from '@ui-sdk/react/alert-dialog'
 import { Button } from './components/ui/button'
 import { Calendar } from './components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group'
+import { Checkbox } from './components/ui/checkbox'
+import { Input } from './components/ui/input'
+import { Tooltip, TooltipContent, TooltipTrigger } from './components/ui/tooltip'
+import { Textarea as TextField } from '@ui-sdk/react/textarea'
 import { draftBody, missing, type Create } from './drafts'
-import { chips, isNewCategory, kindOf, localDate, maskDate, maskMoney, parseField, pasteMoney, filters, picked, saveText, scoped, toggle, type Filters } from './fields'
-import { thisMonth, today, useTr } from './i18n'
+import { chips, isNewCategory, kindOf, maskDate, maskMoney, parseField, pasteMoney, filters, picked, saveText, scoped, toggle, type Filters } from './fields'
+import { thisMonth, useTr } from './i18n'
 
-/** "None" or "all" in a Radix Select or ToggleGroup, whose items cannot have an empty value. */
+/** "None" or "all" as a pickable Select or ToggleGroup item (a null Select value means nothing picked, not "none"). */
 export const EMPTY = '*'
 
-/** A Notion-style cell: shows its value; click or tab into it to edit, saved on blur. Enter
- * saves, Escape cancels. A refused value stays marked with the reason. */
+/** A Notion-style cell: a textarea that shows its value, styled as text until it is hovered or
+ * focused; saved on blur. Enter saves, Escape cancels. A refused value stays marked with the reason. */
 function Cell(props: {
   shown: string
   raw?: string
@@ -52,12 +56,8 @@ function Cell(props: {
   const date = kind === 'date'
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
-  // What is being typed: drawn (hidden) in the cell so it keeps its size and the text its place.
   const [draft, setDraft] = useState('')
-  const start = () => {
-    if (!editing) setDraft(raw)
-    setEditing(true)
-  }
+  const errorId = useId()
   const cancel = useRef(false)
   const enter = useRef(false)
   const done = async (text: string) => {
@@ -71,54 +71,48 @@ function Cell(props: {
     if (!err && entered) onEnter?.()
   }
   return (
-    <span
-      className={cn('cell', className, error && 'invalid')}
-      data-field={field}
-      data-error={error || undefined}
-      data-placeholder={placeholder}
-      tabIndex={editing ? -1 : 0}
-      role={editing ? undefined : 'textbox'}
-      aria-label={editing ? undefined : label}
-      onFocus={start}
-      onClick={start}
-    >
-      {editing ? (
-        <>
-          <span className="cell-mirror" aria-hidden="true">
-            {draft || placeholder || '\u00a0'}
-          </span>
-          {/* a textarea, not an input: like the text it starts at the top and wraps the same way */}
-          <textarea
-            autoFocus
-            onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
-            rows={1}
-            value={draft}
-            aria-label={label}
-            aria-invalid={error ? true : undefined}
-            placeholder={placeholder}
-            inputMode={money || date ? 'numeric' : undefined}
-            onChange={(e) => {
-              const text = e.currentTarget.value.replace(/\n/g, ' ')
-              // a pasted amount is read as written; typed digits fill from the cents
-              const pasted = (e.nativeEvent as InputEvent).inputType === 'insertFromPaste'
-              setDraft(money ? (pasted ? pasteMoney(text, locale) : maskMoney(text, locale)) : date ? maskDate(text, locale, pasted) : text)
-            }}
-            onBlur={(e) => done(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                enter.current = true
-                e.currentTarget.blur()
-              }
-              if (e.key === 'Escape') {
-                cancel.current = true
-                e.currentTarget.blur()
-              }
-            }}
-          />
-        </>
-      ) : (
-        shown
+    <span className="cell-box">
+      <TextField
+        autoResize
+        rows={1}
+        className={cn('cell', className, error && 'invalid')}
+        data-field={field}
+        aria-label={label}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        placeholder={placeholder}
+        inputMode={money || date ? 'numeric' : undefined}
+        value={editing ? draft : shown}
+        onFocus={(e) => {
+          const el = e.currentTarget
+          setDraft(raw)
+          setEditing(true)
+          // the raw value replaces the shown one: the caret goes after it
+          requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
+        }}
+        onValueChange={(value, details) => {
+          const text = value.replace(/\n/g, ' ')
+          // a pasted amount is read as written; typed digits fill from the cents
+          const pasted = (details.event as InputEvent | undefined)?.inputType === 'insertFromPaste'
+          setDraft(money ? (pasted ? pasteMoney(text, locale) : maskMoney(text, locale)) : date ? maskDate(text, locale, pasted) : text)
+        }}
+        onBlur={(e) => done(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            enter.current = true
+            e.currentTarget.blur()
+          }
+          if (e.key === 'Escape') {
+            cancel.current = true
+            e.currentTarget.blur()
+          }
+        }}
+      />
+      {error && (
+        <span id={errorId} className="cell-error">
+          {error}
+        </span>
       )}
     </span>
   )
@@ -176,32 +170,29 @@ export function Field(props: {
   )
 }
 
-// The dropdown layout otherwise stops at the end of this year: bills and installments run later.
-const LAST_MONTH = new Date(new Date().getFullYear() + 10, 11)
+// The year select otherwise stops ten years from the month shown: bills and installments run later.
+const LAST_DAY = new Date().getFullYear() + 10 + '-12-31'
 
 /** A calendar for a date cell: the day picked is saved (typing in the cell still works). */
 function DatePick({ value, label, onPick }: { value?: string; label: string; onPick: (day: string) => void }) {
   const tr = useTr()
   const [open, setOpen] = useState(false)
-  const selected = localDate(value)
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-xs" className="date-pick text-muted-foreground" aria-label={tr.t('ui.pick_date') + ': ' + label}>
-          <CalendarDays />
-        </Button>
+      <PopoverTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="date-pick text-muted-foreground" aria-label={tr.t('ui.pick_date') + ': ' + label} />}>
+        <CalendarDays />
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
-          mode="single"
-          locale={tr.locale === 'pt-BR' ? ptBR : enUS}
+          // caption-side is inherited from the table the cell sits in
+          className="caption-top"
+          locale={tr.locale}
           captionLayout="dropdown"
-          formatters={{ formatMonthDropdown: (d) => tr.shortMonth(thisMonth(d)) }}
-          selected={selected}
-          defaultMonth={selected}
-          endMonth={LAST_MONTH}
-          onSelect={(d) => {
-            if (d) onPick(today(d))
+          monthFormat="short"
+          value={value ?? null}
+          max={LAST_DAY}
+          onValueChange={(d) => {
+            if (typeof d === 'string') onPick(d)
             setOpen(false)
           }}
         />
@@ -225,18 +216,16 @@ function MonthPicker({ value, optional, onChange }: { value?: string; optional: 
         if (o) setYear(shown)
       }}
     >
-      <PopoverTrigger asChild>
-        {value ? (
-          <Button type="button" variant="outline" size="sm" className="mr-1" aria-label={t('ui.month') + ': ' + tr.month(value)}>
-            <CalendarIcon />
-            {tr.month(value)}
-          </Button>
-        ) : (
-          <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('ui.month')}>
-            <CalendarIcon />
-          </Button>
-        )}
-      </PopoverTrigger>
+      {value ? (
+        <PopoverTrigger render={<Button type="button" variant="outline" size="sm" className="mr-1" aria-label={t('ui.month') + ': ' + tr.month(value)} />}>
+          <CalendarIcon />
+          {tr.month(value)}
+        </PopoverTrigger>
+      ) : (
+        <PopoverTrigger render={<Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('ui.month')} />}>
+          <CalendarIcon />
+        </PopoverTrigger>
+      )}
       <PopoverContent className="w-64" align="end">
         <div className="flex items-center justify-between">
           <Button type="button" variant="ghost" size="icon-sm" aria-label={t('ui.prev_year')} onClick={() => setYear(year - 1)}>
@@ -247,27 +236,28 @@ function MonthPicker({ value, optional, onChange }: { value?: string; optional: 
             <ChevronRight />
           </Button>
         </div>
-        <div className="mt-2 grid grid-cols-3 gap-1">
+        <ToggleGroup
+          size="sm"
+          spacing={1}
+          aria-label={t('ui.month')}
+          className="mt-2 grid w-full grid-cols-3"
+          value={value ? [value] : []}
+          onValueChange={(v) => {
+            // pressing the current month again closes the picker
+            const ym = v[0] ?? value
+            if (ym) onChange(ym)
+            setOpen(false)
+          }}
+        >
           {Array.from({ length: 12 }, (_, i) => {
             const ym = thisMonth(new Date(year, i, 1))
             return (
-              <Button
-                key={ym}
-                type="button"
-                size="sm"
-                variant={ym === value ? 'default' : 'ghost'}
-                aria-pressed={ym === value}
-                aria-label={tr.month(ym)}
-                onClick={() => {
-                  onChange(ym)
-                  setOpen(false)
-                }}
-              >
+              <ToggleGroupItem key={ym} value={ym} aria-label={tr.month(ym)} className="w-full data-pressed:bg-primary data-pressed:text-primary-foreground">
                 {tr.shortMonth(ym)}
-              </Button>
+              </ToggleGroupItem>
             )
           })}
-        </div>
+        </ToggleGroup>
         {optional && value && (
           <Button
             type="button"
@@ -292,10 +282,18 @@ export function RowHead({ className, ...props }: React.ComponentProps<typeof Tab
   return <TableHead scope="row" className={cn('font-normal whitespace-normal', className)} {...props} />
 }
 
-/** The ink checkbox; its row glides to where it now belongs. */
+/** A row's done checkbox; its row glides to where it now belongs. */
 export function Check({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => Promise<unknown> }) {
+  return <Checkbox checked={checked} aria-label={label} onCheckedChange={() => act(glide(onToggle))} className="size-5" />
+}
+
+/** A tooltip on a control (its own name stays its aria-label). */
+export function Hint({ label, children }: { label: string; children: React.ReactElement }) {
   return (
-    <button type="button" className={cn('check', checked && 'checked')} aria-pressed={checked} aria-label={label} onClick={() => act(glide(onToggle))} />
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -303,14 +301,16 @@ export function Check({ checked, label, onToggle }: { checked: boolean; label: s
 export function Delete({ label, onDelete, name, detail, ask = true }: { label: string; onDelete: () => void; name?: string; detail?: string; ask?: boolean }) {
   const { t } = useTr()
   const button = (
-    <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" aria-label={label} title={label} onClick={ask ? undefined : onDelete}>
+    <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" aria-label={label} onClick={ask ? undefined : onDelete}>
       <Trash2 />
     </Button>
   )
-  if (!ask) return button
+  if (!ask) return <Hint label={label}>{button}</Hint>
   return (
     <AlertDialog>
-      <AlertDialogTrigger asChild>{button}</AlertDialogTrigger>
+      <Hint label={label}>
+        <AlertDialogTrigger render={button} />
+      </Hint>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t('ui.confirm_delete')}</AlertDialogTitle>
@@ -321,15 +321,19 @@ export function Delete({ label, onDelete, name, detail, ask = true }: { label: s
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t('ui.cancel')}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onDelete}>
+          <AlertDialogClose render={<AlertDialogAction variant="destructive" />} onClick={onDelete}>
             <Trash2 />
             {t('ui.delete')}
-          </AlertDialogAction>
+          </AlertDialogClose>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   )
 }
+
+// The "create" item always stays: the others match the typed text anywhere in their name.
+const NEW = '\u0000new'
+const keepNew = (item: { value: string; label: string }, query: string) => item.value === NEW || item.label.toLowerCase().includes(query.trim().toLowerCase())
 
 /** A category cell: pick one already in use (most used first) or type a new one. */
 export function CategoryField({ row, ctx, label }: { row: Row; ctx: Ctx; label: string }) {
@@ -353,27 +357,25 @@ export function CategoryField({ row, ctx, label }: { row: Row; ctx: Ctx; label: 
         if (!o) setSearch('')
       }}
     >
-      <PopoverTrigger asChild>
-        <button type="button" className="cell text-left" data-field="category" data-placeholder="—" aria-label={label}>
-          {value}
-        </button>
+      <PopoverTrigger className="cell text-left" data-field="category" data-placeholder="—" aria-label={label}>
+        {value}
       </PopoverTrigger>
       <PopoverContent className="w-60 p-0" align="start">
-        <Command>
-          <CommandInput placeholder={t('category.search')} value={search} onValueChange={setSearch} />
+        <Command query={search} onQueryChange={setSearch} filter={keepNew}>
+          <CommandInput placeholder={t('category.search')} />
+          {!isNew && <CommandEmpty>{t('category.empty')}</CommandEmpty>}
           <CommandList>
-            {!isNew && <CommandEmpty>{t('category.empty')}</CommandEmpty>}
             <CommandGroup>
               {used.map((c) => (
-                <CommandItem key={c} value={c} onSelect={() => pick(c)}>
+                <CommandItem key={c} value={c} label={c} onSelect={() => pick(c)}>
                   <CheckIcon className={c === value ? 'opacity-100' : 'opacity-0'} />
                   {c}
                 </CommandItem>
               ))}
             </CommandGroup>
             {isNew && (
-              <CommandGroup forceMount>
-                <CommandItem forceMount value={'\u0000new'} onSelect={() => pick(typed)}>
+              <CommandGroup>
+                <CommandItem value={NEW} label={typed} onSelect={() => pick(typed)}>
                   <Plus />
                   {t('category.create').replace('{name}', typed)}
                 </CommandItem>
@@ -399,7 +401,7 @@ export function CategoryField({ row, ctx, label }: { row: Row; ctx: Ctx; label: 
 /** The "open" button of a name cell, shown on row hover. */
 export function OpenButton(props: React.ComponentProps<typeof Button>) {
   return (
-    <Button asChild variant="outline" className="open-btn" {...props} />
+    <Button variant="outline" className="open-btn" {...props} />
   )
 }
 export function Crumbs({ parent, current }: { parent?: ReactNode; current: string }) {
@@ -416,7 +418,7 @@ export function Crumbs({ parent, current }: { parent?: ReactNode; current: strin
         {links.map((l, i) => (
           <Fragment key={i}>
             <BreadcrumbItem>
-              <BreadcrumbLink asChild>{l}</BreadcrumbLink>
+              <BreadcrumbLink render={l as React.ReactElement} />
             </BreadcrumbItem>
             <BreadcrumbSeparator />
           </Fragment>
@@ -484,7 +486,7 @@ export function Toolbar(props: {
             <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('ui.search')} onClick={() => setSearching(!searching)}>
               <Search />
             </Button>
-            <input type="search" name="q" defaultValue={f.q} placeholder={t('ui.search_placeholder')} aria-label={t('ui.search')} autoComplete="off" enterKeyHint="search" />
+            <Input type="search" name="q" className={cn('transition-[width,opacity] duration-150', searching ? 'w-full' : 'w-0 min-w-0 border-0 px-0 opacity-0')} defaultValue={f.q} placeholder={t('ui.search_placeholder')} aria-label={t('ui.search')} autoComplete="off" enterKeyHint="search" />
           </form>
         )}
         {hasFilters && (
@@ -516,7 +518,7 @@ export function Toolbar(props: {
           {props.people && <MultiFilter label={t('balance.person')} value={f.person} options={people} onChange={(person) => set({ [key('person')]: person })} />}
           {props.chips && (
           <ToggleGroup
-            type="multiple"
+            multiple
             variant="outline"
             size="sm"
             aria-label={t('ui.filters')}
@@ -545,18 +547,16 @@ function MultiFilter(props: { label: string; value?: string; options: string[]; 
   const all = [...options, ...chosen.filter((c) => !options.includes(c))]
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className={cn('font-normal', chosen.length && 'text-brand')}>
-          <ListFilter />
-          {label}
-          {chosen.length > 0 && <span className="rounded-sm bg-accent px-1 text-xs tabular-nums">{chosen.length === 1 ? chosen[0] : chosen.length}</span>}
-        </Button>
+      <PopoverTrigger render={<Button type="button" variant="outline" size="sm" className={cn('font-normal', chosen.length && 'text-brand')} />}>
+        <ListFilter />
+        {label}
+        {chosen.length > 0 && <span className="rounded-sm bg-accent px-1 text-xs tabular-nums">{chosen.length === 1 ? chosen[0] : chosen.length}</span>}
       </PopoverTrigger>
       <PopoverContent className="w-60 p-0" align="start">
         <Command>
           <CommandInput placeholder={t('ui.search_placeholder')} />
+          <CommandEmpty>{t('filter.none')}</CommandEmpty>
           <CommandList>
-            <CommandEmpty>{t('filter.none')}</CommandEmpty>
             <CommandGroup>
               {all.map((o) => (
                 <CommandItem key={o} value={o} onSelect={() => onChange(toggle(value, o))}>
@@ -716,17 +716,11 @@ export function Rows(props: {
           {props.del && (
             <TableCell className="row-actions">
               <span className="inline-flex">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="text-ok"
-                  aria-label={t('ui.save')}
-                  title={t('ui.save') + ' (Enter)'}
-                  onClick={(e) => saveDraft(d, e.currentTarget.closest('tr'))}
-                >
-                  <CheckIcon />
-                </Button>
+                <Hint label={t('ui.save') + ' (Enter)'}>
+                  <Button type="button" variant="ghost" size="icon" className="text-ok" aria-label={t('ui.save')} onClick={(e) => saveDraft(d, e.currentTarget.closest('tr'))}>
+                    <CheckIcon />
+                  </Button>
+                </Hint>
                 <Delete label={t('ui.discard')} ask={false} onDelete={() => drafts.drop(d.id)} />
               </span>
             </TableCell>

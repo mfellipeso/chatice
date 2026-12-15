@@ -34,7 +34,7 @@ const llmTimeout = 5 * time.Minute
 // Providers are the AI services the admin can pick from. A new one is an entry here with its
 // client (a Model).
 var Providers = []Provider{
-	{ID: "ollama", Name: "Ollama", Model: "deepseek-v4.1-flash:1017", connect: func(model, key string) Model {
+	{ID: "ollama", Name: "Ollama", Model: "deepseek-v4.1-flash:1214", connect: func(model, key string) Model {
 		return Ollama{BaseURL: "https://ollama.com", APIKey: key, Model: model, HTTP: &http.Client{Timeout: llmTimeout}}
 	}},
 }
