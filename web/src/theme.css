@@ -1,7 +1,7 @@
 /* Tailwind and shadcn/ui on top of app.css, themed the way shadcn documents it: its variables
    (:root) and the @theme inline map. The values are our palette (app.css), which switches with
    light-dark(), so there is no .dark class to keep in sync. */
-@layer theme, base, app, components, utilities;
+@layer ui-sdk, theme, base, app, components, utilities;
 @import "tailwindcss";
 @import "tw-animate-css";
 /* Layered: unlayered rules would beat every utility. */

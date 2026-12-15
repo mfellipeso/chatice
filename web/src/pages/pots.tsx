@@ -65,7 +65,7 @@ export function Pots() {
                 <p className="pot-balance">{money(p.balance)}</p>
                 {p.target !== null && (
                   <>
-                    <Progress value={pct * 100} title={tr.percent(pct)} className="*:bg-chart-5" />
+                    <Progress value={pct * 100} className="**:data-[slot=progress-indicator]:bg-chart-5" />
                     <p className="pot-line dim">
                       <span>{tr.percent(pct)}</span>
                       <span>
@@ -85,11 +85,11 @@ export function Pots() {
                 <div className="pot-actions">
                   <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => act(move(p.id)(e))}>
                     <Input name="amount" inputMode="decimal" placeholder={money(0)} aria-label={t('pots.amount')} required className="w-34" />
-                    <Button>
+                    <Button type="submit">
                       <Plus />
                       {t('pots.put')}
                     </Button>
-                    <Button variant="outline" name="out" value="true">
+                    <Button type="submit" variant="outline" name="out" value="true">
                       {t('pots.take')}
                     </Button>
                   </form>
@@ -105,7 +105,7 @@ export function Pots() {
             <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => act(create(e))}>
               <Input name="name" placeholder={t('pots.name_hint')} aria-label={t('pots.name')} required className="flex-[1_1_10rem]" />
               <Input name="target" inputMode="decimal" placeholder={t('pots.goal') + ' (' + money(0) + ')'} aria-label={t('pots.goal')} className="flex-[1_1_10rem]" />
-              <Button>
+              <Button type="submit">
                 <Plus />
                 {t('ui.new')}
               </Button>

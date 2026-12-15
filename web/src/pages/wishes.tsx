@@ -14,6 +14,7 @@ import {
 } from '../components/ui/alert-dialog'
 import { useTitle, useTr } from '../i18n'
 import { Check, Crumbs, Field, OpenButton, Rows, sum, Toolbar, Totals, useDrafts, useFilters, type Col } from '../ui'
+import { AlertDialogClose } from '@ui-sdk/react/alert-dialog'
 
 /** Things someone wants to buy. */
 export function Wishes() {
@@ -39,11 +40,9 @@ export function Wishes() {
         <span className="name-cell">
           <Field row={w} field="link" ctx={ctx} label={t('wishes.link')} placeholder="https://…" />
           {/^https?:\/\//.test(w.link ?? '') && (
-            <OpenButton onClick={() => setLeaving(w.link)}>
-              <button type="button">
-                <ExternalLink />
-                {t('ui.open')}
-              </button>
+            <OpenButton type="button" onClick={() => setLeaving(w.link)}>
+              <ExternalLink />
+              {t('ui.open')}
             </OpenButton>
           )}
         </span>
@@ -89,10 +88,10 @@ export function Wishes() {
           <AlertDialogFooter>
             <AlertDialogCancel>{t('ui.cancel')}</AlertDialogCancel>
             {/* opened here, not by a link: closing clears the address before a link would follow it */}
-            <AlertDialogAction onClick={() => window.open(leaving, '_blank', 'noopener,noreferrer')}>
+            <AlertDialogClose render={<AlertDialogAction />} onClick={() => window.open(leaving, '_blank', 'noopener,noreferrer')}>
               <ExternalLink />
               {t('ui.open')}
-            </AlertDialogAction>
+            </AlertDialogClose>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

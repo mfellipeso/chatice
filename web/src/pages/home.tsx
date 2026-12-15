@@ -102,16 +102,12 @@ export function Home() {
         </div>
         <div className="month-side">
           <nav className="month-nav" aria-label={t('home.month')}>
-            <Button asChild variant="ghost" size="icon">
-              <Link to="/" search={{ month: addMonths(ov.month, -1) }} aria-label={t('home.prev')}>
-                <ChevronLeft />
-              </Link>
+            <Button variant="ghost" size="icon" render={<Link to="/" search={{ month: addMonths(ov.month, -1) }} aria-label={t('home.prev')} />}>
+              <ChevronLeft />
             </Button>
             <span>{tr.month(ov.month)}</span>
-            <Button asChild variant="ghost" size="icon">
-              <Link to="/" search={{ month: addMonths(ov.month, 1) }} aria-label={t('home.next')}>
-                <ChevronRight />
-              </Link>
+            <Button variant="ghost" size="icon" render={<Link to="/" search={{ month: addMonths(ov.month, 1) }} aria-label={t('home.next')} />}>
+              <ChevronRight />
             </Button>
           </nav>
           <dl className="figures">
@@ -278,7 +274,7 @@ export function Home() {
                     </>
                   )}
                   {ov.agenda.map((d) => (
-                    <span key={d.kind + d.id} className={'dot ' + d.status} style={{ left: left(d.day) }} title={d.day + ' · ' + d.name + ' ' + money(d.amount)} />
+                    <span key={d.kind + d.id} className={'dot ' + d.status} style={{ left: left(d.day) }} aria-hidden="true" />
                   ))}
                 </div>
                 <Table className="agenda">
@@ -335,7 +331,7 @@ export function Home() {
                       </p>
                       {c.limit !== null ? (
                         <>
-                          <Progress value={pct * 100} title={money(c.used) + ' / ' + money(c.limit)} className="*:bg-chart-1" />
+                          <Progress value={pct * 100} className="**:data-[slot=progress-indicator]:bg-chart-1" />
                           <p className="line">
                             <span>
                               {t('home.used')} {money(c.used)} · {tr.percent(pct)} {t('home.of_limit')}
@@ -388,7 +384,7 @@ export function Home() {
                       </p>
                       {p.target !== null && (
                         <>
-                          <Progress value={pct * 100} className="*:bg-chart-5" />
+                          <Progress value={pct * 100} className="**:data-[slot=progress-indicator]:bg-chart-5" />
                           <p className="line">
                             <span>
                               {tr.percent(pct)} {t('pots.of_goal')} {money(p.target)}

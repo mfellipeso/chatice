@@ -322,6 +322,7 @@
   "bot.token_saved": "Token saved.",
   "bot.token_hint": "Create the bot with @BotFather and paste its token. It is checked with Telegram, stored encrypted and never shown again.",
   "ui.close": "Close",
+  "ui.notifications": "Notifications",
   "ui.show_secret": "Show",
   "ai.check_failed": "The AI did not answer: check the key and the model.",
   "bot.refused": "Telegram refused the token: check that you copied all of it.",
